@@ -1,4 +1,3 @@
-import { HttpContext } from '@adonisjs/core/http'
 import { LucidModel, ModelObject } from '@adonisjs/lucid/types/model'
 
 export type CompiledValidator = {
@@ -15,11 +14,17 @@ export type CrudServiceError = {
   status: number
 }
 
+export type AppointmentFilters = {
+  professional_ids?: string[]
+  date_from?: string
+  date_to?: string
+}
+
 export type CrudListOptions = {
   page: number
   limit: number
   preloads: string[]
-  request?: HttpContext['request']
+  filters?: AppointmentFilters
 }
 
 export type CrudPaginationMeta = {

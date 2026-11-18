@@ -37,6 +37,7 @@ function makeMiniCtx(body: Record<string, unknown> = LOGIN_BODY): {
 function makeAuthService() {
   return {
     login: createSpy(async () => ({})),
+    loginWithToken: createSpy(async () => ({ user: {}, token: 'jwt-gerado' })),
     findById: createSpy(async () => createRecordMock({ attributes: { id: 'user-1' } })),
   }
 }
@@ -48,26 +49,29 @@ test.group('AuthController', (group) => {
 
   test.group('login', () => {
     test('autenticado responde 200 com usuário serializado e Authorization', async ({ assert }) => {
-      const userRecord = createRecordMock({
-        attributes: { id: 'user-1', email: 'ana@example.com', name: 'Ana', active: true },
-        serialized: { id: 'user-1', email: 'ana@example.com', name: 'Ana', active: true },
-      })
+      const serialized = { id: 'user-1', email: 'ana@example.com', name: 'Ana', active: true }
       const authService = makeAuthService()
-      authService.login.mockResolvedValue(userRecord)
+      authService.loginWithToken.mockResolvedValue({ user: serialized, token: 'jwt-gerado' })
       const controller = new AuthController(authService as never, {} as never)
       const { ctx, spies } = makeMiniCtx()
 
       await controller.login(ctx)
 
-      assert.equal(authService.login.calledTimes(), 1)
-      assert.isTrue(authService.login.calledWith('ana@example.com', 'senha123'))
+      assert.equal(authService.loginWithToken.calledTimes(), 1)
+      assert.deepEqual(authService.loginWithToken.calls[0]!.args[0], {
+        identificator: 'ana@example.com',
+        password: 'senha123',
+      })
       assert.equal(spies.status.calledTimes(), 1)
       assert.equal((spies.status.calls[0]!.args as unknown[])[0], 200)
-      assert.deepEqual((spies.json.calls[0]!.args as unknown[])[0], userRecord.serialized)
+      assert.deepEqual((spies.json.calls[0]!.args as unknown[])[0], {
+        ...serialized,
+        token: 'jwt-gerado',
+      })
 
       const [headerName, headerValue] = spies.safeHeader.calls[0]!.args
       assert.equal(headerName, 'Authorization')
-      assert.isTrue(String(headerValue).startsWith('Bearer '))
+      assert.equal(headerValue, 'Bearer jwt-gerado')
     })
 
     test('usuário inativo responde 403 sem Authorization', async ({ assert }) => {
@@ -116,7 +120,9 @@ test.group('AuthController', (group) => {
       await controller.selectClinic(ctx)
 
       assert.equal(clinicsService.selectClinicWithToken.calledTimes(), 1)
-      assert.deepEqual(clinicsService.selectClinicWithToken.calls[0]!.args[0], { user_id: 'user-1' })
+      assert.deepEqual(clinicsService.selectClinicWithToken.calls[0]!.args[0], {
+        user_id: 'user-1',
+      })
       assert.deepEqual(clinicsService.selectClinicWithToken.calls[0]!.args[1], SELECT_CLINIC_BODY)
 
       assert.equal(spies.status.calledTimes(), 1)
@@ -127,11 +133,18 @@ test.group('AuthController', (group) => {
       assert.deepEqual((spies.json.calls[0]!.args as unknown[])[0], selection)
     })
 
-    test('erro de domínio do service vira resposta tipada do sendErrorResponse', async ({ assert }) => {
+    test('erro de domínio do service vira resposta tipada do sendErrorResponse', async ({
+      assert,
+    }) => {
       const { ApiException } = await import('../utils/api-error.js')
       const clinicsService = {
         selectClinicWithToken: createSpy(() => {
-          throw new ApiException(403, 'MEMBERSHIP_MISMATCH', 'Vínculo com a clínica inválido para este usuário.', {})
+          throw new ApiException(
+            403,
+            'MEMBERSHIP_MISMATCH',
+            'Vínculo com a clínica inválido para este usuário.',
+            {}
+          )
         }),
       }
       const controller = new AuthController(makeAuthService() as never, clinicsService as never)

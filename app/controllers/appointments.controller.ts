@@ -40,18 +40,28 @@ export default class AppointmentsController {
       const pagination = parsePagination({
         page: request.input('page'),
         limit: request.input('limit'),
-      });
-      const preloads = parsePreloads(request.input('preload'), ALLOWED_PRELOADS);
+      })
+      const preloads = parsePreloads(request.input('preload'), ALLOWED_PRELOADS)
+      // Normalização de query params é responsabilidade do controller; o
+      // service recebe apenas dados puros (sem dependência de HTTP).
+      const professionalIdsRaw = request.input('professional_ids')
+      const filters = {
+        professional_ids: professionalIdsRaw
+          ? String(professionalIdsRaw).split(',').filter(Boolean)
+          : [],
+        date_from: request.input('date_from'),
+        date_to: request.input('date_to'),
+      }
 
       const appointments = await this.appointmentsService.list({
         ...pagination,
         preloads,
-        request,
-      });
-      logger.info({ entity: 'appointment', ...pagination }, 'success.appointments.listed');
-      return response.status(200).json(appointments);
+        filters,
+      })
+      logger.info({ entity: 'appointment', ...pagination }, 'success.appointments.listed')
+      return response.status(200).json(appointments)
     } catch (error) {
-      return handleHttpError(response, error, 'appointments');
+      return handleHttpError(response, error, 'appointments')
     }
   }
 
