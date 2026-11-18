@@ -49,3 +49,24 @@ export interface IRole {
   updated_at?: DateTime | null
   deleted_at?: DateTime | null
 }
+
+export enum InvitationStatus {
+  PENDING = 'pending',
+  REVOKED = 'revoked',
+  ACCEPTED = 'accepted',
+}
+
+export interface IClinicInvitation {
+  id: UUID
+  clinic_id: UUID
+  email: string
+  role_id: UUID
+  invited_by: UUID
+  token_hash: string
+  status: InvitationStatus
+  expires_at: DateTime
+  accepted_at?: DateTime | null
+  created_at?: DateTime
+  updated_at?: DateTime | null
+  deleted_at?: DateTime | null
+}

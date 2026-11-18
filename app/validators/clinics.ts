@@ -22,6 +22,19 @@ export const addressSchema = vine.object({
   zip: vine.string().trim().maxLength(20).optional(),
 })
 
+export const createInvitationValidator = vine.compile(
+  vine.object({
+    // Normalizado em minúsculas: o convite é vinculado ao e-mail da conta.
+    email: vine
+      .string()
+      .trim()
+      .maxLength(255)
+      .email()
+      .transform((value) => value.toLowerCase()),
+    role_id: vine.string().uuid(),
+  })
+)
+
 export const createClinicValidator = vine.compile(
   vine.object({
     name: vine.string().minLength(3).maxLength(120),

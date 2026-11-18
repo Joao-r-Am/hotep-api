@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="pt-BR" xmlns="http://www.w3.org/1999/xhtml">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>
+      Convite de equipe
+    </title>
+    <style>
+      :root {
+        --claret: #562C2C;
+        --sage: #4E6E5D;
+        --sand: #F5DFBB;
+        --sand-light: #FBF2E3;
+        --claret-dark: #3D1F1F;
+        --sage-light: #6A9480;
+        --text-dark: #2A1A1A;
+        --text-muted: #7A6A5A;
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+
+      body {
+        background-color: #EDE4D4;
+        font-family: 'DM Sans', Helvetica, Arial, sans-serif;
+        font-weight: 300;
+        color: var(--text-dark);
+      }
+
+      .email-wrapper {
+        width: 100%;
+        background-color: #EDE4D4;
+        padding: 40px 16px;
+      }
+
+      .email-container {
+        max-width: 560px;
+        margin: 0 auto;
+        border-radius: 4px;
+        overflow: hidden;
+        box-shadow: 0 2px 8px rgba(86, 44, 44, 0.08), 0 24px 64px rgba(86, 44, 44, 0.12);
+        background-color: #FFFFFF;
+      }
+
+      .header-band {
+        background-color: var(--claret);
+        height: 6px;
+      }
+
+      .hero {
+        padding: 48px 48px 32px;
+        text-align: center;
+      }
+
+      .hero::before {
+        content: '';
+        display: block;
+        width: 40px;
+        height: 2px;
+        background: linear-gradient(90deg, var(--claret), var(--sage));
+        margin: 0 auto 24px;
+      }
+
+      .welcome-badge {
+        display: inline-block;
+        background-color: var(--sand);
+        color: var(--claret);
+        font-size: 10px;
+        font-weight: 500;
+        letter-spacing: 0.18em;
+        text-transform: uppercase;
+        padding: 6px 16px;
+        border-radius: 2px;
+        margin-bottom: 20px;
+      }
+
+      .hero-headline {
+        font-family: 'Cormorant Garamond', Georgia, serif;
+        font-size: 36px;
+        font-weight: 300;
+        line-height: 1.15;
+        color: var(--claret);
+        margin-bottom: 16px;
+      }
+
+      .hero-sub {
+        font-size: 14px;
+        font-weight: 300;
+        color: var(--text-muted);
+        line-height: 1.7;
+        max-width: 400px;
+        margin: 0 auto;
+      }
+
+      .cta-section {
+        padding: 32px 48px 36px;
+        text-align: center;
+      }
+
+      .cta-button {
+        display: inline-block;
+        background-color: var(--claret);
+        color: #FFFFFF;
+        font-size: 14px;
+        font-weight: 500;
+        letter-spacing: 0.04em;
+        text-decoration: none;
+        padding: 14px 36px;
+        border-radius: 3px;
+        box-shadow: 0 8px 24px rgba(86, 44, 44, 0.25);
+      }
+
+      .cta-note {
+        font-size: 11px;
+        color: var(--text-muted);
+        margin-top: 18px;
+        line-height: 1.6;
+      }
+
+      .cta-note strong {
+        font-weight: 500;
+        color: var(--text-dark);
+      }
+
+      .info-strip {
+        background-color: var(--sand-light);
+        border-top: 1px solid rgba(245, 223, 187, 0.8);
+        border-bottom: 1px solid rgba(245, 223, 187, 0.8);
+        padding: 20px 48px;
+        display: flex;
+        gap: 0;
+      }
+
+      .info-item {
+        flex: 1;
+        text-align: center;
+        padding: 0 12px;
+        border-right: 1px solid rgba(195, 175, 150, 0.4);
+      }
+
+      .info-item:last-child {
+        border-right: none;
+      }
+
+      .info-label {
+        font-size: 9px;
+        font-weight: 500;
+        letter-spacing: 0.16em;
+        text-transform: uppercase;
+        color: var(--sage);
+        display: block;
+        margin-bottom: 4px;
+      }
+
+      .info-value {
+        font-family: 'Cormorant Garamond', Georgia, serif;
+        font-size: 15px;
+        color: var(--claret);
+      }
+
+      .footer {
+        background-color: var(--claret);
+        padding: 32px 48px;
+        text-align: center;
+      }
+
+      .footer-text {
+        font-size: 11px;
+        font-weight: 300;
+        color: rgba(245, 223, 187, 0.65);
+        line-height: 1.8;
+        letter-spacing: 0.03em;
+      }
+
+      .bottom-band {
+        background-color: var(--claret-dark);
+        height: 4px;
+      }
+
+      @media only screen and (max-width: 600px) {
+        .email-wrapper {
+          padding: 0 !important;
+        }
+
+        .email-container {
+          border-radius: 0 !important;
+        }
+
+        .hero,
+        .cta-section,
+        .info-strip {
+          padding-left: 28px !important;
+          padding-right: 28px !important;
+        }
+
+        .hero-headline {
+          font-size: 28px !important;
+        }
+
+        .info-strip {
+          flex-direction: column !important;
+          gap: 14px !important;
+        }
+
+        .info-item {
+          border-right: none !important;
+          border-bottom: 1px solid rgba(195, 175, 150, 0.3) !important;
+          padding: 0 0 14px !important;
+        }
+
+        .info-item:last-child {
+          border-bottom: none !important;
+          padding-bottom: 0 !important;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="email-wrapper">
+      <div class="email-container">
+        <div class="header-band">
+        </div>
+
+        <div class="hero">
+          <img src="{{ photo }}" alt="Logo" style="max-height: 48px; margin-bottom: 24px;" />
+
+          <span class="welcome-badge">Convite de equipe</span>
+          <h1 class="hero-headline">
+            {{ inviter_name ?? 'Alguém' }} convidou você<br />para a {{ clinic_name ?? 'clínica' }}.
+          </h1>
+          <p class="hero-sub">
+            Você foi convidado(a) a integrar a equipe com o papel de
+            <strong style="color:var(--claret);font-weight:500;">{{ role_name ?? 'membro' }}</strong>.
+            Aceite o convite para acessar a clínica no MedKit.
+          </p>
+        </div>
+
+        <div class="cta-section">
+          <a class="cta-button" href="{{ link }}">
+            Aceitar convite
+          </a>
+
+          <p class="cta-note">
+            Convite válido até <strong>{{ expires_at ?? '-' }}</strong>.<br />
+            O link só funciona uma vez e é pessoal — não compartilhe.
+          </p>
+        </div>
+
+        <div class="info-strip">
+          <div class="info-item">
+            <span class="info-label">Clínica</span>
+            <span class="info-value">{{ clinic_name ?? '-' }}</span>
+          </div>
+          <div class="info-item">
+            <span class="info-label">Papel</span>
+            <span class="info-value">{{ role_name ?? '-' }}</span>
+          </div>
+          <div class="info-item">
+            <span class="info-label">Convidado por</span>
+            <span class="info-value">{{ inviter_name ?? '-' }}</span>
+          </div>
+        </div>
+
+        <div class="footer">
+          <p class="footer-text">
+            Não solicitou este convite?<br />
+            Apenas ignore este e-mail.
+          </p>
+        </div>
+
+        <div class="bottom-band">
+        </div>
+      </div>
+    </div>
+  </body>
+</html>

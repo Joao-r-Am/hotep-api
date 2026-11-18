@@ -1,6 +1,7 @@
 import { inject } from '@adonisjs/core'
 import type { HttpContext } from '@adonisjs/core/http'
 import ClinicsService from '#services/clinics-services'
+import InvitationsService from '#services/invitations-service'
 import ReceitawsService from '#services/receitaws-service'
 import logger from '@adonisjs/core/services/logger'
 import { requirePermission } from '../utils/access_context.js'
@@ -10,7 +11,8 @@ import { ApiException, sendErrorResponse } from '../utils/api-error.js'
 export default class ClinicsController {
   constructor(
     private readonly clinicsService: ClinicsService,
-    private readonly receitawsService: ReceitawsService,
+    private readonly invitationsService: InvitationsService,
+    private readonly receitawsService: ReceitawsService
   ) {}
 
   private requireUser(ctx: HttpContext) {
@@ -132,6 +134,82 @@ export default class ClinicsController {
     try {
       this.requireUser(ctx)
       const result = await this.clinicsService.listPermissions()
+      return ctx.response.status(200).json(result)
+    } catch (error) {
+      return sendErrorResponse(ctx, error)
+    }
+  }
+
+  /**
+   * Tenant: lista os convites da clínica (team.read).
+   */
+  async listInvitations(ctx: HttpContext) {
+    try {
+      requirePermission(ctx, 'team.read')
+      const clinicId = String(ctx.request.param('id'))
+      const { status } = ctx.request.qs() as { status?: string }
+      const result = await this.invitationsService.list(clinicId, { status })
+      return ctx.response.status(200).json(result)
+    } catch (error) {
+      return sendErrorResponse(ctx, error)
+    }
+  }
+
+  /**
+   * Tenant: cria o convite (team.invite). O privilégio do autor sobre o
+   * papel concedido é verificado no serviço, a partir do accessContext.
+   */
+  async createInvitation(ctx: HttpContext) {
+    try {
+      requirePermission(ctx, 'team.invite')
+      const user = this.requireUser(ctx)
+      // A checagem de contexto de clínica (403 CLINIC_CONTEXT_REQUIRED) vive no serviço.
+      const clinicId = String(ctx.request.param('id'))
+      const result = await this.invitationsService.create(
+        clinicId,
+        ctx.accessContext ?? null,
+        ctx.request.body(),
+        user.name
+      )
+      logger.info(
+        { clinic_id: clinicId, invited_by: user.user_id, email: result?.email },
+        'success.clinics.invitation_created'
+      )
+      return ctx.response.status(201).json(result)
+    } catch (error) {
+      return sendErrorResponse(ctx, error)
+    }
+  }
+
+  /**
+   * Tenant: reenvia o convite pendente (team.manage).
+   */
+  async resendInvitation(ctx: HttpContext) {
+    try {
+      requirePermission(ctx, 'team.manage')
+      const user = this.requireUser(ctx)
+      const clinicId = String(ctx.request.param('id'))
+      const invitationId = String(ctx.request.param('invitationId'))
+      const result = await this.invitationsService.resend(clinicId, invitationId, user.name)
+      return ctx.response.status(200).json(result)
+    } catch (error) {
+      return sendErrorResponse(ctx, error)
+    }
+  }
+
+  /**
+   * Tenant: revoga o convite (team.manage).
+   */
+  async revokeInvitation(ctx: HttpContext) {
+    try {
+      requirePermission(ctx, 'team.manage')
+      const clinicId = String(ctx.request.param('id'))
+      const invitationId = String(ctx.request.param('invitationId'))
+      const result = await this.invitationsService.revoke(clinicId, invitationId)
+      logger.info(
+        { clinic_id: clinicId, invitation_id: invitationId },
+        'success.clinics.invitation_revoked'
+      )
       return ctx.response.status(200).json(result)
     } catch (error) {
       return sendErrorResponse(ctx, error)

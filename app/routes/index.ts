@@ -9,6 +9,7 @@ import appointmentsRoutes from './appointments.route.js'
 import schedulingInvitesRoutes from './scheduling-invites.route.js'
 import publicSchedulingRoutes from './public-scheduling.route.js'
 import clinicsRoutes from './clinics.route.js'
+import invitationsRoutes from './invitations.route.js'
 
 const routes = () =>
   router
@@ -23,6 +24,7 @@ const routes = () =>
       schedulingInvitesRoutes()
       publicSchedulingRoutes()
       clinicsRoutes()
+      invitationsRoutes()
     })
     .prefix('api/v1')
 
