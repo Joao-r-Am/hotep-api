@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import edge from 'edge.js'
 import getRedis from '#config/redis'
+import { buildInvitationLink } from '../../utils/invitation_link.js'
 
 const QUEUE_NAME = 'invitation'
 
@@ -62,7 +63,9 @@ async function processJob(job: Job) {
   const photo = `data:image/png;base64,${buffer.toString('base64')}`
 
   const frontendUrl = process.env.FRONTEND_URL ?? ''
-  const link = `${frontendUrl}/accept-invite?token=${encodeURIComponent(token)}`
+  // O front usa hash routing: o caminho precisa ir depois de `/#/` (mesmo
+  // padrão do link público de autoagendamento).
+  const link = buildInvitationLink(frontendUrl, token)
 
   const html = await edge.render('templates/emails/invitation', {
     photo,
