@@ -1,4 +1,5 @@
 import router from '@adonisjs/core/services/router'
+import { middleware } from '#start/kernel'
 import ScheduleSlotsController from '#controllers/schedule-slots.controller'
 
 const scheduleSlotsRoutes = () => {
@@ -10,6 +11,7 @@ const scheduleSlotsRoutes = () => {
       router.put('/:id', [ScheduleSlotsController, 'update'])
       router.delete('/:id', [ScheduleSlotsController, 'delete'])
     })
+    .use(middleware.accessContext())
     .prefix('schedule-slots')
 }
 

@@ -29,4 +29,5 @@ export type SchedulingInvitesServiceDeps = {
   professionalModel?: any
   procedureModel?: any
   examModel?: any
+  database?: any
 }

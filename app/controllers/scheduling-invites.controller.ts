@@ -4,6 +4,7 @@ import SchedulingInvitesService from '#services/scheduling-invites-service'
 import { createSchedulingInviteValidator } from '#validators/scheduling'
 import { validateOrThrow } from '../utils/validate-request.js'
 import { ApiException, sendErrorResponse } from '../utils/api-error.js'
+import { requirePermission } from '../utils/access_context.js'
 
 @inject()
 export default class SchedulingInvitesController {
@@ -12,6 +13,7 @@ export default class SchedulingInvitesController {
   async create(ctx: HttpContext) {
     try {
       const { request, response } = ctx
+      requirePermission(ctx, 'scheduling_invites.write')
       const payload = await validateOrThrow(request, createSchedulingInviteValidator)
 
       const user = ctx.auth?.user
@@ -19,7 +21,11 @@ export default class SchedulingInvitesController {
         throw new ApiException(401, 'UNAUTHORIZED', 'Operador não autenticado.', {})
       }
 
-      const invite = await this.schedulingInvitesService.create(user.user_id, user.user_id, payload)
+      const invite = await this.schedulingInvitesService.create(
+        ctx.accessContext!.clinicId,
+        user.user_id,
+        payload
+      )
       return response.status(201).json(invite)
     } catch (error) {
       return sendErrorResponse(ctx, error)
@@ -29,6 +35,7 @@ export default class SchedulingInvitesController {
   async list(ctx: HttpContext) {
     try {
       const { request, response } = ctx
+      requirePermission(ctx, 'scheduling_invites.read')
       const clinic_id = request.input('clinic_id')
       const user = ctx.auth?.user
 
@@ -37,7 +44,10 @@ export default class SchedulingInvitesController {
       }
 
       // A regra de autorização (403 para clínica de outro operador) vive no serviço.
-      const result = await this.schedulingInvitesService.list(user.user_id, clinic_id)
+      const result = await this.schedulingInvitesService.list(
+        ctx.accessContext!.clinicId,
+        clinic_id
+      )
       return response.status(200).json(result)
     } catch (error) {
       return sendErrorResponse(ctx, error)
@@ -47,6 +57,7 @@ export default class SchedulingInvitesController {
   async revoke(ctx: HttpContext) {
     try {
       const { request, response } = ctx
+      requirePermission(ctx, 'scheduling_invites.write')
       const id = String(request.param('id'))
       const user = ctx.auth?.user
 
@@ -54,7 +65,7 @@ export default class SchedulingInvitesController {
         throw new ApiException(401, 'UNAUTHORIZED', 'Operador não autenticado.', {})
       }
 
-      const result = await this.schedulingInvitesService.revoke(id, user.user_id)
+      const result = await this.schedulingInvitesService.revoke(id, ctx.accessContext!.clinicId)
       return response.status(200).json(result)
     } catch (error) {
       return sendErrorResponse(ctx, error)

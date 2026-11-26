@@ -1,4 +1,5 @@
 import { LucidModel, ModelObject } from '@adonisjs/lucid/types/model'
+import type { ClinicLinkConfig } from '../utils/tenant_scope.js'
 
 export type CompiledValidator = {
   validate(data: Record<string, unknown>): Promise<Record<string, unknown>>
@@ -44,6 +45,10 @@ export type CrudListResult = {
   meta: CrudPaginationMeta
 }
 
+export type TenantDatabase = {
+  transaction: <T>(callback: (trx: any) => Promise<T>) => Promise<T>
+}
+
 export type CrudResourceConfig = {
   model: LucidModel
   notFoundMessage: string
@@ -53,4 +58,8 @@ export type CrudResourceConfig = {
   createValidator?: CompiledValidator
   updateValidator?: CompiledValidator
   uniqueFields?: UniqueField[]
+  /** Quando definido, toda operação exige `clinicId` e filtra pela link table. */
+  tenant?: ClinicLinkConfig
+  /** Injeção usada nos testes; em produção usa o serviço do Lucid. */
+  db?: TenantDatabase
 }

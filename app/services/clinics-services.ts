@@ -1,55 +1,55 @@
-import Clinic from '#models/ClinicModel';
-import ClinicMembership from '#models/ClinicMembershipModel';
-import Role from '#models/RoleModel';
-import Permission from '#models/PermissionModel';
-import db from '@adonisjs/lucid/services/db';
-import type { LucidModel } from '@adonisjs/lucid/types/model';
-import { randomUUID } from 'node:crypto';
-import { createClinicValidator, selectClinicValidator } from '#validators/clinics';
-import { MembershipStatus } from '../interfaces/clinic.interface.js';
-import { ApiException } from '../utils/api-error.js';
-import Ujwt, { type ITokenClinicContext } from '../utils/jwt.js';
-import type { IAuthPayload } from '../types/auth.js';
-import AddressService, { type IAddressRecord } from './address-service.js';
+import Clinic from '#models/ClinicModel'
+import ClinicMembership from '#models/ClinicMembershipModel'
+import Role from '#models/RoleModel'
+import Permission from '#models/PermissionModel'
+import db from '@adonisjs/lucid/services/db'
+import type { LucidModel } from '@adonisjs/lucid/types/model'
+import { randomUUID } from 'node:crypto'
+import { createClinicValidator, selectClinicValidator } from '#validators/clinics'
+import { MembershipStatus } from '../interfaces/clinic.interface.js'
+import { ApiException } from '../utils/api-error.js'
+import Ujwt, { type ITokenClinicContext } from '../utils/jwt.js'
+import type { IAuthPayload } from '../types/auth.js'
+import AddressService, { type IAddressRecord } from './address-service.js'
 
 export type ClinicsServiceDeps = {
-  clinicModel?: LucidModel;
-  membershipModel?: LucidModel;
-  roleModel?: LucidModel;
-  permissionModel?: LucidModel;
-  addressService?: AddressService;
-  createClinicValidator?: { validate(data: Record<string, unknown>): Promise<Record<string, any>> };
-  selectClinicValidator?: { validate(data: Record<string, unknown>): Promise<Record<string, any>> };
+  clinicModel?: LucidModel
+  membershipModel?: LucidModel
+  roleModel?: LucidModel
+  permissionModel?: LucidModel
+  addressService?: AddressService
+  createClinicValidator?: { validate(data: Record<string, unknown>): Promise<Record<string, any>> }
+  selectClinicValidator?: { validate(data: Record<string, unknown>): Promise<Record<string, any>> }
   jwt?: {
-    generateToken(user: unknown, clinicContext?: ITokenClinicContext): string;
-    verifyToken(token: string): Record<string, unknown>;
-  };
+    generateToken(user: unknown, clinicContext?: ITokenClinicContext): string
+    verifyToken(token: string): Record<string, unknown>
+  }
   db?: {
-    transaction: <T>(cb: (client: unknown) => Promise<T>) => Promise<T>;
-  };
-};
+    transaction: <T>(cb: (client: unknown) => Promise<T>) => Promise<T>
+  }
+}
 
 export default class ClinicsService {
-  private readonly clinicModel: LucidModel;
-  private readonly membershipModel: LucidModel;
-  private readonly roleModel: LucidModel;
-  private readonly permissionModel: LucidModel;
-  private readonly addressService: AddressService;
-  private readonly createClinicValidator: NonNullable<ClinicsServiceDeps['createClinicValidator']>;
-  private readonly selectClinicValidator: NonNullable<ClinicsServiceDeps['selectClinicValidator']>;
-  private readonly jwt: NonNullable<ClinicsServiceDeps['jwt']>;
-  private readonly db: NonNullable<ClinicsServiceDeps['db']>;
+  private readonly clinicModel: LucidModel
+  private readonly membershipModel: LucidModel
+  private readonly roleModel: LucidModel
+  private readonly permissionModel: LucidModel
+  private readonly addressService: AddressService
+  private readonly createClinicValidator: NonNullable<ClinicsServiceDeps['createClinicValidator']>
+  private readonly selectClinicValidator: NonNullable<ClinicsServiceDeps['selectClinicValidator']>
+  private readonly jwt: NonNullable<ClinicsServiceDeps['jwt']>
+  private readonly db: NonNullable<ClinicsServiceDeps['db']>
 
   constructor(deps: ClinicsServiceDeps = {}) {
-    this.clinicModel = deps.clinicModel ?? Clinic;
-    this.membershipModel = deps.membershipModel ?? ClinicMembership;
-    this.roleModel = deps.roleModel ?? Role;
-    this.permissionModel = deps.permissionModel ?? Permission;
-    this.addressService = deps.addressService ?? new AddressService();
-    this.createClinicValidator = deps.createClinicValidator ?? createClinicValidator;
-    this.selectClinicValidator = deps.selectClinicValidator ?? selectClinicValidator;
-    this.jwt = deps.jwt ?? Ujwt;
-    this.db = deps.db ?? db;
+    this.clinicModel = deps.clinicModel ?? Clinic
+    this.membershipModel = deps.membershipModel ?? ClinicMembership
+    this.roleModel = deps.roleModel ?? Role
+    this.permissionModel = deps.permissionModel ?? Permission
+    this.addressService = deps.addressService ?? new AddressService()
+    this.createClinicValidator = deps.createClinicValidator ?? createClinicValidator
+    this.selectClinicValidator = deps.selectClinicValidator ?? selectClinicValidator
+    this.jwt = deps.jwt ?? Ujwt
+    this.db = deps.db ?? db
   }
 
   async listMyClinics(userId: string) {
@@ -60,28 +60,59 @@ export default class ClinicsService {
       .whereNot('status', MembershipStatus.REMOVED)
       .orderBy('created_at', 'asc')
       .preload('clinic' as never)
-      .preload('roles' as never);
+      .preload('roles' as never)
 
-    return {
-      data: memberships.map((membership: any) => ({
+    const data = []
+
+    for (const membership of memberships as any[]) {
+      const roles = (membership.roles ?? []).map((role: any) => ({
+        id: String(role.id),
+        name: role.name,
+      }))
+
+      data.push({
         membership_id: String(membership.id),
         status: membership.status,
         clinic: membership.clinic ? membership.clinic.serialize() : null,
-        roles: (membership.roles ?? []).map((role: any) => ({
-          id: String(role.id),
-          name: role.name,
-        })),
-      })),
-    };
+        roles,
+        permissions: await this.resolvePermissions(membership.roles ?? []),
+      })
+    }
+
+    return { data }
+  }
+
+  private async resolvePermissions(rolesRecord: any[]): Promise<string[]> {
+    if (rolesRecord.length === 0) return []
+
+    const roles: any[] = await this.roleModel
+      .query()
+      .whereIn(
+        'id',
+        rolesRecord.map((role: any) => role.id)
+      )
+      .preload('permissions' as never)
+
+    return [
+      ...new Set(
+        roles.flatMap((role: any) =>
+          (role.permissions ?? []).map((permission: any) => String(permission.code))
+        )
+      ),
+    ]
   }
 
   async readClinic(clinicId: string, userId: string): Promise<any> {
-    const membership = await this.findActiveMembership(clinicId, userId);
+    const membership = await this.findActiveMembership(clinicId, userId)
 
-    const clinic = await this.clinicModel.query().where('id', clinicId).whereNull('deleted_at').first();
+    const clinic = await this.clinicModel
+      .query()
+      .where('id', clinicId)
+      .whereNull('deleted_at')
+      .first()
 
     if (!clinic) {
-      throw new ApiException(404, 'CLINIC_NOT_FOUND', 'Clínica não encontrada.', {});
+      throw new ApiException(404, 'CLINIC_NOT_FOUND', 'Clínica não encontrada.', {})
     }
 
     return {
@@ -90,11 +121,11 @@ export default class ClinicsService {
         id: String(membership.id),
         status: membership.status,
       },
-    };
+    }
   }
 
   async listMembers(clinicId: string, userId: string) {
-    await this.findActiveMembership(clinicId, userId);
+    await this.findActiveMembership(clinicId, userId)
 
     const memberships = await this.membershipModel
       .query()
@@ -103,7 +134,7 @@ export default class ClinicsService {
       .whereNot('status', MembershipStatus.REMOVED)
       .orderBy('created_at', 'asc')
       .preload('user' as never)
-      .preload('roles' as never);
+      .preload('roles' as never)
 
     return {
       data: memberships.map((membership: any) => ({
@@ -115,18 +146,18 @@ export default class ClinicsService {
           name: role.name,
         })),
       })),
-    };
+    }
   }
 
   async listRoles(clinicId: string, userId: string) {
-    await this.findActiveMembership(clinicId, userId);
+    await this.findActiveMembership(clinicId, userId)
 
     const roles = await this.roleModel
       .query()
       .whereNull('deleted_at')
       .where((query: any) => query.whereNull('clinic_id').orWhere('clinic_id', clinicId))
       .orderBy('name', 'asc')
-      .preload('permissions' as never);
+      .preload('permissions' as never)
 
     return {
       data: roles.map((role: any) => ({
@@ -140,15 +171,15 @@ export default class ClinicsService {
           description: permission.description,
         })),
       })),
-    };
+    }
   }
 
   async listPermissions() {
-    const permissions = await this.permissionModel.query().orderBy('code', 'asc');
+    const permissions = await this.permissionModel.query().orderBy('code', 'asc')
 
     return {
       data: permissions.map((permission: any) => permission.serialize()),
-    };
+    }
   }
 
   /**
@@ -156,20 +187,39 @@ export default class ClinicsService {
    * contexto de clínica. Não emite token — responsabilidade do controller.
    */
   async selectClinic(userId: string, membershipId: string): Promise<any> {
-    const membership: any = await this.membershipModel.query().where('id', membershipId).whereNull('deleted_at').first();
+    const membership: any = await this.membershipModel
+      .query()
+      .where('id', membershipId)
+      .whereNull('deleted_at')
+      .first()
 
     if (!membership) {
-      throw new ApiException(404, 'MEMBERSHIP_NOT_FOUND', 'Vínculo com a clínica não encontrado.', {});
+      throw new ApiException(
+        404,
+        'MEMBERSHIP_NOT_FOUND',
+        'Vínculo com a clínica não encontrado.',
+        {}
+      )
     }
 
     if (String(membership.user_id) !== String(userId)) {
-      throw new ApiException(403, 'MEMBERSHIP_MISMATCH', 'Vínculo com a clínica inválido para este usuário.', {});
+      throw new ApiException(
+        403,
+        'MEMBERSHIP_MISMATCH',
+        'Vínculo com a clínica inválido para este usuário.',
+        {}
+      )
     }
 
     if (membership.status !== MembershipStatus.ACTIVE) {
-      throw new ApiException(403, `MEMBERSHIP_${String(membership.status).toUpperCase()}`, 'Vínculo com a clínica não está ativo.', {
-        status: membership.status,
-      });
+      throw new ApiException(
+        403,
+        `MEMBERSHIP_${String(membership.status).toUpperCase()}`,
+        'Vínculo com a clínica não está ativo.',
+        {
+          status: membership.status,
+        }
+      )
     }
 
     return {
@@ -177,7 +227,7 @@ export default class ClinicsService {
       clinic_id: String(membership.clinic_id),
       status: membership.status,
       clinic: membership.clinic ? membership.clinic.serialize() : null,
-    };
+    }
   }
 
   /**
@@ -185,10 +235,21 @@ export default class ClinicsService {
    * valida o body, valida o vínculo e emite o novo token com contexto.
    * O controller apenas repassa resposta e cabeçalhos.
    */
-  async selectClinicWithToken(account: IAuthPayload, payload: Record<string, unknown>): Promise<any> {
-    const body = await this.selectClinicValidator.validate(payload);
+  async selectClinicWithToken(
+    account: IAuthPayload,
+    payload: Record<string, unknown>
+  ): Promise<any> {
+    const body = await this.selectClinicValidator.validate(payload)
 
-    const selection = await this.selectClinic(account.user_id, body.membership_id);
+    const selection = await this.selectClinic(account.user_id, body.membership_id)
+
+    const rolesRecord: any[] = await this.membershipModel
+      .query()
+      .where('id', selection.membership_id)
+      .preload('roles' as never)
+      .first()
+      .then((membership: any) => membership?.roles ?? [])
+    const permissions = await this.resolvePermissions(rolesRecord)
 
     const token = this.jwt.generateToken(
       {
@@ -202,15 +263,17 @@ export default class ClinicsService {
       {
         clinic_id: selection.clinic_id,
         membership_id: selection.membership_id,
-      },
-    );
+      }
+    )
 
     return {
       token,
       membership_id: selection.membership_id,
       clinic_id: selection.clinic_id,
       clinic: selection.clinic,
-    };
+      permissions,
+      roles: rolesRecord.map((role: any) => ({ id: String(role.id), name: role.name })),
+    }
   }
 
   /**
@@ -219,9 +282,9 @@ export default class ClinicsService {
    * Assinatura/limites de plano ficam para a Fase 4.
    */
   async createClinic(userId: string, payload: Record<string, unknown>): Promise<any> {
-    const validated = await this.createClinicValidator.validate(payload);
+    const validated = await this.createClinicValidator.validate(payload)
     // `address` não é coluna de clinics: vai para as tabelas address/address_bond.
-    const { address, ...clinicPayload } = validated;
+    const { address, ...clinicPayload } = validated
 
     const ownerRole: any = await this.roleModel
       .query()
@@ -229,18 +292,26 @@ export default class ClinicsService {
       .where('name', 'owner')
       .where('is_system', true)
       .whereNull('deleted_at')
-      .first();
+      .first()
 
     if (!ownerRole) {
-      throw new ApiException(500, 'OWNER_ROLE_MISSING', 'Papel owner não catalogado no sistema.', {});
+      throw new ApiException(
+        500,
+        'OWNER_ROLE_MISSING',
+        'Papel owner não catalogado no sistema.',
+        {}
+      )
     }
 
-    let clinic: any;
-    let membership: any;
-    let addressRecord: IAddressRecord | null = null;
+    let clinic: any
+    let membership: any
+    let addressRecord: IAddressRecord | null = null
 
     await this.db.transaction(async (client: any) => {
-      const created_clinic = (await this.clinicModel.create({ ...clinicPayload, id: randomUUID() }, { client })) as any;
+      const created_clinic = (await this.clinicModel.create(
+        { ...clinicPayload, id: randomUUID() },
+        { client }
+      )) as any
 
       const membershipOwner = (await this.membershipModel.create(
         {
@@ -248,23 +319,31 @@ export default class ClinicsService {
           user_id: userId,
           status: MembershipStatus.ACTIVE,
         },
-        { client },
-      )) as any;
+        { client }
+      )) as any
 
-      await client.insertQuery().table('membership_roles').insert({ membership_id: membershipOwner.id, role_id: ownerRole.id });
+      await client
+        .insertQuery()
+        .table('membership_roles')
+        .insert({ membership_id: membershipOwner.id, role_id: ownerRole.id })
 
-      addressRecord = await this.addressService.setFor('clinics', created_clinic.id, address ?? null, { client });
+      addressRecord = await this.addressService.setFor(
+        'clinics',
+        created_clinic.id,
+        address ?? null,
+        { client }
+      )
 
-      clinic = created_clinic;
-      membership = membershipOwner;
-    });
+      clinic = created_clinic
+      membership = membershipOwner
+    })
 
     return {
       clinic: clinic.serialize(),
       membership: { id: String(membership.id), status: membership.status },
       roles: [{ id: String(ownerRole.id), name: ownerRole.name }],
       address: addressRecord,
-    };
+    }
   }
 
   /**
@@ -272,19 +351,28 @@ export default class ClinicsService {
    * "vincular-se" em vez de criar clínica duplicada.
    */
   async findLocalByCnpj(cnpjf: string): Promise<any> {
-    const digits = String(cnpjf).replace(/\D/g, '');
+    const digits = String(cnpjf).replace(/\D/g, '')
 
     if (digits.length !== 14) {
-      throw new ApiException(400, 'CNPJ_INVALID', 'CNPJ inválido: informe os 14 dígitos.', {});
+      throw new ApiException(400, 'CNPJ_INVALID', 'CNPJ inválido: informe os 14 dígitos.', {})
     }
 
-    const clinic = await this.clinicModel.query().where('cnpjf', digits).whereNull('deleted_at').first();
+    const clinic = await this.clinicModel
+      .query()
+      .where('cnpjf', digits)
+      .whereNull('deleted_at')
+      .first()
 
     if (!clinic) {
-      throw new ApiException(404, 'CLINIC_NOT_FOUND', 'Nenhuma clínica cadastrada com este CNPJ.', {});
+      throw new ApiException(
+        404,
+        'CLINIC_NOT_FOUND',
+        'Nenhuma clínica cadastrada com este CNPJ.',
+        {}
+      )
     }
 
-    return clinic.serialize();
+    return clinic.serialize()
   }
 
   /**
@@ -293,10 +381,14 @@ export default class ClinicsService {
    * aprovação com papéis escolhidos fica para a Fase 4).
    */
   async linkUser(clinicId: string, userId: string): Promise<any> {
-    const clinic: any = await this.clinicModel.query().where('id', clinicId).whereNull('deleted_at').first();
+    const clinic: any = await this.clinicModel
+      .query()
+      .where('id', clinicId)
+      .whereNull('deleted_at')
+      .first()
 
     if (!clinic) {
-      throw new ApiException(404, 'CLINIC_NOT_FOUND', 'Clínica não encontrada.', {});
+      throw new ApiException(404, 'CLINIC_NOT_FOUND', 'Clínica não encontrada.', {})
     }
 
     const existing: any = await this.membershipModel
@@ -304,10 +396,15 @@ export default class ClinicsService {
       .where('clinic_id', clinicId)
       .where('user_id', userId)
       .whereNull('deleted_at')
-      .first();
+      .first()
 
     if (existing) {
-      throw new ApiException(409, 'MEMBER_ALREADY_LINKED', 'Usuário já está vinculado a esta clínica.', {});
+      throw new ApiException(
+        409,
+        'MEMBER_ALREADY_LINKED',
+        'Usuário já está vinculado a esta clínica.',
+        {}
+      )
     }
 
     const operatorRole: any = await this.roleModel
@@ -316,13 +413,18 @@ export default class ClinicsService {
       .where('name', 'operator')
       .where('is_system', true)
       .whereNull('deleted_at')
-      .first();
+      .first()
 
     if (!operatorRole) {
-      throw new ApiException(500, 'OPERATOR_ROLE_MISSING', 'Papel operator não catalogado no sistema.', {});
+      throw new ApiException(
+        500,
+        'OPERATOR_ROLE_MISSING',
+        'Papel operator não catalogado no sistema.',
+        {}
+      )
     }
 
-    let membership: any;
+    let membership: any
 
     await this.db.transaction(async (client: any) => {
       const linkedMembership = (await this.membershipModel.create(
@@ -331,19 +433,22 @@ export default class ClinicsService {
           user_id: userId,
           status: MembershipStatus.ACTIVE,
         },
-        { client },
-      )) as any;
+        { client }
+      )) as any
 
-      await client.insertQuery().table('membership_roles').insert({ membership_id: linkedMembership.id, role_id: operatorRole.id });
+      await client
+        .insertQuery()
+        .table('membership_roles')
+        .insert({ membership_id: linkedMembership.id, role_id: operatorRole.id })
 
-      membership = linkedMembership;
-    });
+      membership = linkedMembership
+    })
 
     return {
       clinic: clinic.serialize(),
       membership: { id: String(membership.id), status: membership.status },
       roles: [{ id: String(operatorRole.id), name: operatorRole.name }],
-    };
+    }
   }
 
   private async findActiveMembership(clinicId: string, userId: string): Promise<any> {
@@ -353,12 +458,17 @@ export default class ClinicsService {
       .where('user_id', userId)
       .where('status', MembershipStatus.ACTIVE)
       .whereNull('deleted_at')
-      .first();
+      .first()
 
     if (!membership) {
-      throw new ApiException(403, 'MEMBERSHIP_REQUIRED', 'Usuário sem vínculo ativo com a clínica.', {});
+      throw new ApiException(
+        403,
+        'MEMBERSHIP_REQUIRED',
+        'Usuário sem vínculo ativo com a clínica.',
+        {}
+      )
     }
 
-    return membership;
+    return membership
   }
 }

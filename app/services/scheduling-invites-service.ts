@@ -1,4 +1,5 @@
 import { DateTime } from 'luxon'
+import db from '@adonisjs/lucid/services/db'
 import SchedulingInvite from '#models/SchedulingInviteModel'
 import Patient from '#models/PatientModel'
 import Professional from '#models/ProfessionalModel'
@@ -17,8 +18,9 @@ const DEFAULT_EXPIRES_IN_DAYS = 7
 /**
  * Gerencia convites de auto-agendamento (uso interno/operador).
  *
- * O convite sempre pertence à clínica (usuário autenticado) que o criou.
- * A URL pública é montada a partir de `FRONTEND_URL` (env).
+ * O convite pertence à clínica ativa via `scheduling_invites_clinics`.
+ * Todas as referências (paciente, profissional e procedimentos) precisam
+ * estar vinculadas à mesma clínica; exames são globais.
  */
 export default class SchedulingInvitesService {
   private readonly inviteModel: any
@@ -26,6 +28,7 @@ export default class SchedulingInvitesService {
   private readonly professionalModel: any
   private readonly procedureModel: any
   private readonly examModel: any
+  private readonly database: any
 
   constructor(deps: SchedulingInvitesServiceDeps = {}) {
     this.inviteModel = deps.inviteModel ?? SchedulingInvite
@@ -33,27 +36,40 @@ export default class SchedulingInvitesService {
     this.professionalModel = deps.professionalModel ?? Professional
     this.procedureModel = deps.procedureModel ?? Procedure
     this.examModel = deps.examModel ?? Exam
+    this.database = deps.database ?? db
   }
 
   /**
    * Cria um convite validando as referências informadas e devolve
    * `{ id, token, url, expires_at }`.
    */
-  async create(clinic_id: string, created_by: string, payload: CreateInvitePayload) {
+  async create(clinicId: string, createdBy: string, payload: CreateInvitePayload) {
     const expiresInDays = payload.expires_in_days ?? DEFAULT_EXPIRES_IN_DAYS
 
-    await this.assertReferencesExist(payload)
+    await this.assertReferencesExist(payload, clinicId)
 
     const token = generateSchedulingToken()
-    const invite = await this.inviteModel.create({
-      token,
-      clinic_id: clinic_id,
-      patient_id: payload.patient_id ?? null,
-      professional_id: payload.professional_id ?? null,
-      procedure_ids: payload.procedure_ids ?? null,
-      exam_ids: payload.exam_ids ?? null,
-      expires_at: DateTime.now().plus({ days: expiresInDays }),
-      created_by: created_by,
+
+    const invite = await this.database.transaction(async (trx: any) => {
+      const record = await this.inviteModel.create(
+        {
+          token,
+          patient_id: payload.patient_id ?? null,
+          professional_id: payload.professional_id ?? null,
+          procedure_ids: payload.procedure_ids ?? null,
+          exam_ids: payload.exam_ids ?? null,
+          expires_at: DateTime.now().plus({ days: expiresInDays }),
+          created_by: createdBy,
+        },
+        { client: trx }
+      )
+
+      await trx
+        .insertQuery()
+        .table('scheduling_invites_clinics')
+        .insert({ invite_id: record.id, clinic_id: clinicId })
+
+      return record
     })
 
     return {
@@ -65,15 +81,11 @@ export default class SchedulingInvitesService {
   }
 
   /**
-   * Lista os convites da clínica com o status calculado
+   * Lista os convites da clínica ativa com o status calculado
    * (`pending | used | expired | revoked`).
-   *
-   * Regra de negócio: o operador só pode acessar convites da própria
-   * clínica — se `requestedClinicId` for informado e não corresponder ao
-   * vínculo do operador (`user_id`), lança 403.
    */
-  async list(clinic_id: string, requestedClinicId?: string): Promise<{ data: InviteListItem[] }> {
-    if (requestedClinicId && requestedClinicId !== clinic_id) {
+  async list(clinicId: string, requestedClinicId?: string): Promise<{ data: InviteListItem[] }> {
+    if (requestedClinicId && requestedClinicId !== clinicId) {
       throw new ApiException(
         403,
         'FORBIDDEN',
@@ -84,7 +96,12 @@ export default class SchedulingInvitesService {
 
     const invites = await this.inviteModel
       .query()
-      .where('clinic_id', clinic_id)
+      .whereExists((subquery: any) => {
+        subquery
+          .from('scheduling_invites_clinics')
+          .whereColumn('scheduling_invites_clinics.invite_id', 'scheduling_invites.id')
+          .where('scheduling_invites_clinics.clinic_id', clinicId)
+      })
       .orderBy('created_at', 'desc')
 
     const now = DateTime.now()
@@ -112,12 +129,17 @@ export default class SchedulingInvitesService {
   /**
    * Revoga um convite (soft delete + expiração imediata).
    */
-  async revoke(id: string, clinic_id: string): Promise<{ revoked: boolean }> {
+  async revoke(id: string, clinicId: string): Promise<{ revoked: boolean }> {
     const invite = await this.inviteModel
       .query()
       .where('id', id)
-      .where('clinic_id', clinic_id)
       .whereNull('deleted_at')
+      .whereExists((subquery: any) => {
+        subquery
+          .from('scheduling_invites_clinics')
+          .whereColumn('scheduling_invites_clinics.invite_id', 'scheduling_invites.id')
+          .where('scheduling_invites_clinics.clinic_id', clinicId)
+      })
       .first()
 
     if (!invite) {
@@ -142,31 +164,145 @@ export default class SchedulingInvitesService {
     return `${frontend_url}/#/to-schedule/${token}`
   }
 
-  private async assertReferencesExist(payload: CreateInvitePayload) {
+  private async assertReferencesExist(payload: CreateInvitePayload, clinicId: string) {
     if (payload.patient_id) {
-      await this.assertExists(this.patientModel, payload.patient_id, 'Patient not found', 404)
+      await this.assertPatientInClinic(payload.patient_id, clinicId)
     }
     if (payload.professional_id) {
-      await this.assertExists(
-        this.professionalModel,
-        payload.professional_id,
-        'Professional not found',
-        404
-      )
+      await this.assertProfessionalInClinic(payload.professional_id, clinicId)
     }
 
     for (const id of payload.procedure_ids ?? []) {
-      await this.assertExists(this.procedureModel, id, `Procedure not found: ${id}`, 404)
+      await this.assertProcedureInClinic(id, clinicId)
+
+      if (payload.professional_id) {
+        await this.assertProfessionalProcedureLink(payload.professional_id, id, clinicId)
+      }
     }
     for (const id of payload.exam_ids ?? []) {
-      await this.assertExists(this.examModel, id, `Exam not found: ${id}`, 404)
+      await this.assertExamExists(id)
+
+      if (payload.professional_id) {
+        await this.assertProfessionalExamLink(payload.professional_id, id, clinicId)
+      }
     }
   }
 
-  private async assertExists(model: any, id: string, message: string, status: number) {
-    const record = await model.query().where('id', id).whereNull('deleted_at').first()
+  private async assertPatientInClinic(id: string, clinicId: string) {
+    const record = await this.patientModel
+      .query()
+      .where('id', id)
+      .whereNull('deleted_at')
+      .whereExists((subquery: any) => {
+        subquery
+          .from('patients_clinics')
+          .whereColumn('patients_clinics.patient_id', 'patients.id')
+          .where('patients_clinics.clinic_id', clinicId)
+      })
+      .first()
+
     if (!record) {
-      throw new ApiException(status, 'INVITE_REFERENCE_INVALID', message, { id })
+      throw new ApiException(404, 'INVITE_REFERENCE_INVALID', 'Patient not found', { id })
+    }
+  }
+
+  private async assertProfessionalInClinic(id: string, clinicId: string) {
+    const record = await this.professionalModel
+      .query()
+      .where('id', id)
+      .whereNull('deleted_at')
+      .whereExists((subquery: any) => {
+        subquery
+          .from('professionals_clinics')
+          .whereColumn('professionals_clinics.professional_id', 'professionals.id')
+          .where('professionals_clinics.clinic_id', clinicId)
+      })
+      .first()
+
+    if (!record) {
+      throw new ApiException(404, 'INVITE_REFERENCE_INVALID', 'Professional not found', { id })
+    }
+  }
+
+  private async assertProcedureInClinic(id: string, clinicId: string) {
+    const record = await this.procedureModel
+      .query()
+      .where('id', id)
+      .whereNull('deleted_at')
+      .whereExists((subquery: any) => {
+        subquery
+          .from('procedures_clinics')
+          .whereColumn('procedures_clinics.procedure_id', 'procedures.id')
+          .where('procedures_clinics.clinic_id', clinicId)
+      })
+      .first()
+
+    if (!record) {
+      throw new ApiException(404, 'INVITE_REFERENCE_INVALID', `Procedure not found: ${id}`, {
+        id,
+      })
+    }
+  }
+
+  private async assertExamExists(id: string) {
+    const record = await this.examModel.query().where('id', id).whereNull('deleted_at').first()
+
+    if (!record) {
+      throw new ApiException(404, 'INVITE_REFERENCE_INVALID', `Exam not found: ${id}`, { id })
+    }
+  }
+
+  private async assertProfessionalProcedureLink(
+    professionalId: string,
+    procedureId: string,
+    clinicId: string
+  ) {
+    const link = await this.procedureModel
+      .query()
+      .where('id', procedureId)
+      .whereExists((subquery: any) => {
+        subquery
+          .from('professional_procedures_clinics')
+          .whereColumn('professional_procedures_clinics.procedure_id', 'procedures.id')
+          .where('professional_procedures_clinics.professional_id', professionalId)
+          .where('professional_procedures_clinics.clinic_id', clinicId)
+      })
+      .first()
+
+    if (!link) {
+      throw new ApiException(
+        404,
+        'INVITE_REFERENCE_INVALID',
+        `Procedure not linked to professional: ${procedureId}`,
+        { id: procedureId }
+      )
+    }
+  }
+
+  private async assertProfessionalExamLink(
+    professionalId: string,
+    examId: string,
+    clinicId: string
+  ) {
+    const link = await this.examModel
+      .query()
+      .where('id', examId)
+      .whereExists((subquery: any) => {
+        subquery
+          .from('professional_exams_clinics')
+          .whereColumn('professional_exams_clinics.exam_id', 'exams.id')
+          .where('professional_exams_clinics.professional_id', professionalId)
+          .where('professional_exams_clinics.clinic_id', clinicId)
+      })
+      .first()
+
+    if (!link) {
+      throw new ApiException(
+        404,
+        'INVITE_REFERENCE_INVALID',
+        `Exam not linked to professional: ${examId}`,
+        { id: examId }
+      )
     }
   }
 }

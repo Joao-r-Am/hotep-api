@@ -1,5 +1,6 @@
 import PatientsController from '#controllers/patientes.controller'
 import router from '@adonisjs/core/services/router'
+import { middleware } from '#start/kernel'
 
 const patientsRoutes = () => {
   router
@@ -10,6 +11,7 @@ const patientsRoutes = () => {
       router.delete('/:id', [PatientsController, 'delete'])
       router.get('/', [PatientsController, 'list'])
     })
+    .use(middleware.accessContext())
     .prefix('patients')
 }
 

@@ -10,10 +10,24 @@ import {
   serializedScheduleSlot,
 } from '../../tests/unit/fixtures/schedule_slots.js'
 
+const CLINIC_ID = 'clinic-1'
+
+function createTenantDbMock() {
+  const insert = createSpy(async () => {})
+  const insertQuery = createSpy(() => ({
+    table: createSpy(() => ({ insert })),
+  }))
+  const transaction = createSpy(async (callback: (client: unknown) => Promise<unknown>) =>
+    callback({ insertQuery, query: createQueryBuilderMock() })
+  )
+  return { db: { transaction } as any, transaction, insert }
+}
+
 test.group('ScheduleSlotsService', (group) => {
   let model: ModelMock
   let professionalModel: ModelMock
   let service: ScheduleSlotsService
+  let tenantDb: ReturnType<typeof createTenantDbMock>
 
   const mockProfessionalExists = () => {
     professionalModel.query.mockImplementation(() => createQueryBuilderMock({ firstResult: {} }))
@@ -22,6 +36,7 @@ test.group('ScheduleSlotsService', (group) => {
   group.each.setup(() => {
     model = createModelMock()
     professionalModel = createModelMock()
+    tenantDb = createTenantDbMock()
     const createValidator = createSpy(async () => scheduleSlotPayload())
     const updateValidator = createSpy(async (payload: Record<string, unknown>) => payload)
     service = new ScheduleSlotsService({
@@ -29,6 +44,7 @@ test.group('ScheduleSlotsService', (group) => {
       professionalModel,
       createValidator: { validate: createValidator },
       updateValidator: { validate: updateValidator },
+      db: tenantDb.db,
     })
   })
 
@@ -43,7 +59,7 @@ test.group('ScheduleSlotsService', (group) => {
       createRecordMock({ attributes: payload, serialized: serializedScheduleSlot() })
     )
 
-    const result = await service.create(scheduleSlotPayload())
+    const result = await service.create(scheduleSlotPayload(), CLINIC_ID)
 
     assert.deepEqual(result, serializedScheduleSlot())
     assert.isTrue(
@@ -57,7 +73,7 @@ test.group('ScheduleSlotsService', (group) => {
   test('create lança 404 quando o profissional não existe', async ({ assert }) => {
     professionalModel.query.mockImplementation(() => createQueryBuilderMock({ firstResult: null }))
 
-    await expectError(assert, () => service.create(scheduleSlotPayload()), {
+    await expectError(assert, () => service.create(scheduleSlotPayload(), CLINIC_ID), {
       status: 404,
       message: 'Professional not found',
     })
@@ -70,7 +86,7 @@ test.group('ScheduleSlotsService', (group) => {
     mockProfessionalExists()
     model.query.mockImplementation(() => createQueryBuilderMock({ firstResult: {} }))
 
-    await expectError(assert, () => service.create(scheduleSlotPayload()), {
+    await expectError(assert, () => service.create(scheduleSlotPayload(), CLINIC_ID), {
       status: 409,
       message: 'Schedule slot already exists for this professional and start time',
     })
@@ -89,7 +105,7 @@ test.group('ScheduleSlotsService', (group) => {
       model.query.calledTimes() === 1 ? findBuilder : availabilityBuilder
     )
 
-    const result = await service.update('schedule-slot-1', { status: 'busy' })
+    const result = await service.update('schedule-slot-1', { status: 'busy' }, CLINIC_ID)
 
     assert.isTrue(
       availabilityBuilder.where.calledWith('professional_id', scheduleSlotPayload().professional_id)
@@ -111,7 +127,7 @@ test.group('ScheduleSlotsService', (group) => {
       model.query.calledTimes() === 1 ? findBuilder : availabilityBuilder
     )
 
-    await service.update('schedule-slot-1', { status: 'busy' })
+    await service.update('schedule-slot-1', { status: 'busy' }, CLINIC_ID)
 
     assert.isTrue(availabilityBuilder.whereNot.calledWith('id', 'schedule-slot-1'))
   })
@@ -127,17 +143,25 @@ test.group('ScheduleSlotsService', (group) => {
       model.query.calledTimes() === 1 ? findBuilder : availabilityBuilder
     )
 
-    await expectError(assert, () => service.update('schedule-slot-1', { status: 'busy' }), {
-      status: 409,
-    })
+    await expectError(
+      assert,
+      () => service.update('schedule-slot-1', { status: 'busy' }, CLINIC_ID),
+      {
+        status: 409,
+      }
+    )
   })
 
   test('update lança 404 quando o slot não existe', async ({ assert }) => {
     const findBuilder = createQueryBuilderMock({ firstResult: null })
     model.query.mockImplementation(() => findBuilder)
 
-    await expectError(assert, () => service.update('schedule-slot-invalid', { status: 'busy' }), {
-      status: 404,
-    })
+    await expectError(
+      assert,
+      () => service.update('schedule-slot-invalid', { status: 'busy' }, CLINIC_ID),
+      {
+        status: 404,
+      }
+    )
   })
 })

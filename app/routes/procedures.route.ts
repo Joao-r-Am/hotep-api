@@ -1,4 +1,5 @@
 import router from '@adonisjs/core/services/router'
+import { middleware } from '#start/kernel'
 import ProceduresController from '#controllers/procedures.controller'
 
 const proceduresRoutes = () => {
@@ -10,6 +11,7 @@ const proceduresRoutes = () => {
       router.put('/:id', [ProceduresController, 'update'])
       router.delete('/:id', [ProceduresController, 'delete'])
     })
+    .use(middleware.accessContext())
     .prefix('procedures')
 }
 

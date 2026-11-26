@@ -1,9 +1,10 @@
 import { DateTime } from 'luxon'
-import { BaseModel, column, hasMany } from '@adonisjs/lucid/orm'
-import type { HasMany } from '@adonisjs/lucid/types/relations'
+import { BaseModel, column, hasMany, manyToMany } from '@adonisjs/lucid/orm'
+import type { HasMany, ManyToMany } from '@adonisjs/lucid/types/relations'
 import type { UUID } from 'crypto'
 import { IPatient } from '../interfaces/patient.interface.js'
 import Appointment from './AppointmentModel.js'
+import Clinic from './ClinicModel.js'
 
 export default class Patient extends BaseModel implements Exclude<IPatient, 'id'> {
   @column({ isPrimary: true })
@@ -40,4 +41,11 @@ export default class Patient extends BaseModel implements Exclude<IPatient, 'id'
     foreignKey: 'patient_id',
   })
   declare appointments: HasMany<typeof Appointment>
+
+  @manyToMany(() => Clinic, {
+    pivotTable: 'patients_clinics',
+    pivotForeignKey: 'patient_id',
+    pivotRelatedForeignKey: 'clinic_id',
+  })
+  declare clinics: ManyToMany<typeof Clinic>
 }

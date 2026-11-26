@@ -4,7 +4,6 @@ import type { LucidModel } from '@adonisjs/lucid/types/model'
 
 export interface IProfessional {
   id: string
-  clinic_id?: string
   membership_id?: string | null
   name: string
   document: string
@@ -25,4 +24,5 @@ export type ProfessionalsServiceDeps = Partial<
   procedureModel?: LucidModel
   attachExamValidator?: CrudResourceConfig['createValidator']
   attachProcedureValidator?: CrudResourceConfig['createValidator']
+  db?: CrudResourceConfig['db']
 }

@@ -23,6 +23,16 @@ export default class ClinicsController {
     return user
   }
 
+  private requireClinicParam(ctx: HttpContext): string {
+    const clinicId = String(ctx.request.param('id'))
+
+    if (ctx.accessContext?.clinicId !== clinicId) {
+      throw new ApiException(403, 'CLINIC_MISMATCH', 'Clínica diferente da ativa.', {})
+    }
+
+    return clinicId
+  }
+
   /**
    * Conta-nível: consulta o CNPJ na Receitaws para preencher o form de
    * criação da clínica (sem exigir clínica ativa).
@@ -110,7 +120,7 @@ export default class ClinicsController {
     try {
       requirePermission(ctx, 'team.read')
       const user = this.requireUser(ctx)
-      const clinicId = String(ctx.request.param('id'))
+      const clinicId = this.requireClinicParam(ctx)
       const result = await this.clinicsService.listMembers(clinicId, user.user_id)
       return ctx.response.status(200).json(result)
     } catch (error) {
@@ -122,7 +132,7 @@ export default class ClinicsController {
     try {
       requirePermission(ctx, 'roles.read')
       const user = this.requireUser(ctx)
-      const clinicId = String(ctx.request.param('id'))
+      const clinicId = this.requireClinicParam(ctx)
       const result = await this.clinicsService.listRoles(clinicId, user.user_id)
       return ctx.response.status(200).json(result)
     } catch (error) {
@@ -146,7 +156,7 @@ export default class ClinicsController {
   async listInvitations(ctx: HttpContext) {
     try {
       requirePermission(ctx, 'team.read')
-      const clinicId = String(ctx.request.param('id'))
+      const clinicId = this.requireClinicParam(ctx)
       const { status } = ctx.request.qs() as { status?: string }
       const result = await this.invitationsService.list(clinicId, { status })
       return ctx.response.status(200).json(result)
@@ -163,8 +173,7 @@ export default class ClinicsController {
     try {
       requirePermission(ctx, 'team.invite')
       const user = this.requireUser(ctx)
-      // A checagem de contexto de clínica (403 CLINIC_CONTEXT_REQUIRED) vive no serviço.
-      const clinicId = String(ctx.request.param('id'))
+      const clinicId = this.requireClinicParam(ctx)
       const result = await this.invitationsService.create(
         clinicId,
         ctx.accessContext ?? null,
@@ -188,7 +197,7 @@ export default class ClinicsController {
     try {
       requirePermission(ctx, 'team.manage')
       const user = this.requireUser(ctx)
-      const clinicId = String(ctx.request.param('id'))
+      const clinicId = this.requireClinicParam(ctx)
       const invitationId = String(ctx.request.param('invitationId'))
       const result = await this.invitationsService.resend(clinicId, invitationId, user.name)
       return ctx.response.status(200).json(result)
@@ -203,7 +212,7 @@ export default class ClinicsController {
   async revokeInvitation(ctx: HttpContext) {
     try {
       requirePermission(ctx, 'team.manage')
-      const clinicId = String(ctx.request.param('id'))
+      const clinicId = this.requireClinicParam(ctx)
       const invitationId = String(ctx.request.param('invitationId'))
       const result = await this.invitationsService.revoke(clinicId, invitationId)
       logger.info(

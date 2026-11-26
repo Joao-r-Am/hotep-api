@@ -26,6 +26,12 @@ export function createQueryBuilderMock(options: QueryBuilderMockOptions = {}) {
     whereILike: createSpy(() => builder),
     orWhere: createSpy(() => builder),
     whereNotIn: createSpy(() => builder),
+    whereExists: createSpy((callback: (query: any) => void) => {
+      callback(builder)
+      return builder
+    }),
+    whereColumn: createSpy(() => builder),
+    forUpdate: createSpy(() => builder),
     orWhereNull: createSpy(() => builder),
     orderBy: createSpy(() => builder),
     select: createSpy(() => builder),

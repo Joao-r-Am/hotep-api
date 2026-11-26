@@ -4,7 +4,7 @@ import Patient from '#models/PatientModel'
 import { createPatientValidator, updatePatientValidator } from '#validators/clinical'
 
 export type PatientsServiceDeps = Partial<
-  Pick<CrudResourceConfig, 'model' | 'createValidator' | 'updateValidator' | 'uniqueFields'>
+  Pick<CrudResourceConfig, 'model' | 'createValidator' | 'updateValidator' | 'uniqueFields' | 'db'>
 >
 
 export default class PatientsService extends BaseCrudService {
@@ -18,6 +18,8 @@ export default class PatientsService extends BaseCrudService {
       uniqueFields: deps.uniqueFields ?? [
         { field: 'document', message: 'Patient document already exists' },
       ],
+      tenant: { table: 'patients_clinics', entityForeignKey: 'patient_id' },
+      db: deps.db,
     })
   }
 }

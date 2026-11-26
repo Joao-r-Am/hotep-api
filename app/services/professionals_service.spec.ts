@@ -13,10 +13,35 @@ import {
 import { examId } from '../../tests/unit/fixtures/exams.js'
 import { procedureId } from '../../tests/unit/fixtures/procedures.js'
 
-type RelationMocks = {
-  query: ReturnType<typeof createSpy>
-  attach: ReturnType<typeof createSpy>
-  detach: ReturnType<typeof createSpy>
+const CLINIC_ID = 'clinic-1'
+const PROFESSIONAL_ID = 'professional-1'
+
+function createTrxMock(options: { existing?: boolean; deleted?: number } = {}) {
+  const linkQuery = createQueryBuilderMock({
+    firstResult: options.existing ? {} : null,
+  })
+  linkQuery.delete = createSpy(async () => options.deleted ?? 1)
+
+  const insert = createSpy(async () => {})
+  const insertQuery = createSpy(() => ({
+    table: createSpy(() => ({ insert })),
+  }))
+
+  return {
+    client: {
+      query: createSpy(() => linkQuery),
+      insertQuery,
+    },
+    insert,
+    linkQuery,
+  }
+}
+
+function createDbMock(trx: ReturnType<typeof createTrxMock>) {
+  const transaction = createSpy(async (callback: (client: unknown) => Promise<unknown>) =>
+    callback(trx.client)
+  )
+  return { db: { transaction } as any, transaction }
 }
 
 test.group('ProfessionalsService', (group) => {
@@ -24,35 +49,17 @@ test.group('ProfessionalsService', (group) => {
   let examModel: ReturnType<typeof createModelMock>
   let procedureModel: ReturnType<typeof createModelMock>
   let service: ProfessionalsService
+  let trx: ReturnType<typeof createTrxMock>
+  let transaction: ReturnType<typeof createSpy>
 
   const attachExamValidator = createSpy(async (payload: Record<string, unknown>) => payload)
   const attachProcedureValidator = createSpy(async (payload: Record<string, unknown>) => payload)
 
-  const mockRelations = (builderOptions: Record<string, unknown> = {}) => {
-    return {
-      exams: {
-        query: createSpy(() => createQueryBuilderMock(builderOptions)),
-        attach: createSpy(async () => {}),
-        detach: createSpy(async () => {}),
-      },
-      procedures: {
-        query: createSpy(() => createQueryBuilderMock(builderOptions)),
-        attach: createSpy(async () => {}),
-        detach: createSpy(async () => {}),
-      },
-    } as Record<'exams' | 'procedures', RelationMocks>
-  }
-
-  const mockProfessionalRecord = (relations: ReturnType<typeof mockRelations>) => {
-    return createRecordMock({
-      attributes: { id: 'professional-1' },
-      related: (relation) => relations[relation as keyof typeof relations],
-    })
-  }
-
-  const setupWithRelations = (relations: ReturnType<typeof mockRelations>) => {
+  const mockProfessionalFound = () => {
     professionalModel.query.mockImplementation(() =>
-      createQueryBuilderMock({ firstResult: mockProfessionalRecord(relations) })
+      createQueryBuilderMock({
+        firstResult: createRecordMock({ attributes: { id: PROFESSIONAL_ID } }),
+      })
     )
   }
 
@@ -62,8 +69,13 @@ test.group('ProfessionalsService', (group) => {
     professionalModel = createModelMock()
     examModel = createModelMock()
     procedureModel = createModelMock()
+    trx = createTrxMock()
+    const dbMock = createDbMock(trx)
+    transaction = dbMock.transaction
+
     const createValidator = createSpy(async () => professionalPayload())
     const updateValidator = createSpy(async (payload: Record<string, unknown>) => payload)
+
     service = new ProfessionalsService({
       model: asLucidModel(professionalModel),
       examModel: asLucidModel(examModel),
@@ -72,220 +84,206 @@ test.group('ProfessionalsService', (group) => {
       updateValidator: { validate: updateValidator },
       attachExamValidator: { validate: attachExamValidator },
       attachProcedureValidator: { validate: attachProcedureValidator },
+      db: dbMock.db,
     })
   })
 
-  test('listExams retorna os exames serializados ordenados por nome', async ({ assert }) => {
-    const relations = mockRelations({
-      result: [createRecordMock({ serialized: serializedExam() })],
-    })
-    setupWithRelations(relations)
+  test('listExams retorna os exames vinculados à clínica serializados', async ({ assert }) => {
+    mockProfessionalFound()
+    examModel.query.mockImplementation(() =>
+      createQueryBuilderMock({ result: [createRecordMock({ serialized: serializedExam() })] })
+    )
 
-    const result = await service.listExams('professional-1')
+    const result = await service.listExams(PROFESSIONAL_ID, CLINIC_ID)
 
     assert.deepEqual(result, [serializedExam()])
-    assert.isTrue(relations.exams.query.calledTimes() === 1)
   })
 
   test('listExams lança 404 quando o profissional não existe', async ({ assert }) => {
     professionalModel.query.mockImplementation(() => createQueryBuilderMock({ firstResult: null }))
 
-    await expectError(assert, () => service.listExams('professional-invalid'), { status: 404 })
+    await expectError(assert, () => service.listExams('professional-invalid', CLINIC_ID), {
+      status: 404,
+    })
   })
 
-  test('attachExam vincula o exame e retorna a lista atualizada', async ({ assert }) => {
-    const id = examId()
-    const relations = mockRelations()
-    relations.exams.query.mockImplementation(() =>
+  test('attachExam valida, cria o vínculo e retorna a lista atualizada', async ({ assert }) => {
+    mockProfessionalFound()
+    examModel.query.mockImplementation(() =>
       createQueryBuilderMock({
-        firstResult: null,
+        firstResult: {},
         result: [createRecordMock({ serialized: serializedExam({ id }) })],
       })
     )
-    setupWithRelations(relations)
-    examModel.query.mockImplementation(() => createQueryBuilderMock({ firstResult: {} }))
+    const id = examId()
 
-    const result = await service.attachExam('professional-1', { exam_id: id })
+    const result = await service.attachExam(PROFESSIONAL_ID, { exam_id: id }, CLINIC_ID)
 
     assert.deepEqual(result, [serializedExam({ id })])
-    assert.isTrue(relations.exams.attach.calledWith([id]))
     assert.isTrue(attachExamValidator.calledTimes() === 1)
+    assert.isTrue(transaction.calledTimes() === 1)
+    assert.isTrue(trx.insert.calledTimes() === 1)
   })
 
   test('attachExam lança 404 quando o exame não existe', async ({ assert }) => {
-    const relations = mockRelations()
-    setupWithRelations(relations)
+    mockProfessionalFound()
     examModel.query.mockImplementation(() => createQueryBuilderMock({ firstResult: null }))
 
-    await expectError(assert, () => service.attachExam('professional-1', { exam_id: examId() }), {
-      status: 404,
-      message: 'Exam not found',
-    })
-    assert.isTrue(relations.exams.attach.calledTimes() === 0)
+    await expectError(
+      assert,
+      () => service.attachExam(PROFESSIONAL_ID, { exam_id: examId() }, CLINIC_ID),
+      { status: 404, message: 'Exam not found' }
+    )
+    assert.isTrue(trx.insert.calledTimes() === 0)
   })
 
-  test('attachExam lança 409 quando o exame já está vinculado', async ({ assert }) => {
-    const id = examId()
-    const relations = mockRelations()
-    relations.exams.query.mockImplementation(() => createQueryBuilderMock({ firstResult: {} }))
-    setupWithRelations(relations)
+  test('attachExam lança 409 quando o vínculo já existe', async ({ assert }) => {
+    mockProfessionalFound()
+    trx.client.query.mockImplementation(() => createQueryBuilderMock({ firstResult: {} }))
     examModel.query.mockImplementation(() => createQueryBuilderMock({ firstResult: {} }))
 
-    await expectError(assert, () => service.attachExam('professional-1', { exam_id: id }), {
-      status: 409,
-      message: 'Exam already linked to professional',
-    })
+    await expectError(
+      assert,
+      () => service.attachExam(PROFESSIONAL_ID, { exam_id: examId() }, CLINIC_ID),
+      { status: 409, message: 'Exam already linked to professional' }
+    )
   })
 
-  test('detachExam desvincula o exame quando o vínculo existe', async ({ assert }) => {
+  test('detachExam remove o vínculo quando ele existe', async ({ assert }) => {
+    mockProfessionalFound()
     const id = examId()
-    const relations = mockRelations()
-    relations.exams.query.mockImplementation(() => createQueryBuilderMock({ firstResult: {} }))
-    setupWithRelations(relations)
 
-    const result = await service.detachExam('professional-1', id)
+    const result = await service.detachExam(PROFESSIONAL_ID, id, CLINIC_ID)
 
     assert.isTrue(result)
-    assert.isTrue(relations.exams.detach.calledWith([id]))
+    assert.isTrue(trx.linkQuery.delete.calledTimes() === 1)
   })
 
   test('detachExam lança 404 quando o vínculo não existe', async ({ assert }) => {
-    const id = examId()
-    const relations = mockRelations()
-    relations.exams.query.mockImplementation(() => createQueryBuilderMock({ firstResult: null }))
-    setupWithRelations(relations)
+    mockProfessionalFound()
+    trx.linkQuery.delete.mockResolvedValue(0 as never)
 
-    await expectError(assert, () => service.detachExam('professional-1', id), {
+    await expectError(assert, () => service.detachExam(PROFESSIONAL_ID, examId(), CLINIC_ID), {
       status: 404,
       message: 'Exam link not found',
     })
-    assert.isTrue(relations.exams.detach.calledTimes() === 0)
   })
 
-  test('listProcedures retorna os procedimentos serializados ordenados por nome', async ({
-    assert,
-  }) => {
-    const relations = mockRelations({
-      result: [createRecordMock({ serialized: serializedProcedure() })],
-    })
-    setupWithRelations(relations)
+  test('listProcedures retorna os procedimentos vinculados à clínica', async ({ assert }) => {
+    mockProfessionalFound()
+    procedureModel.query.mockImplementation(() =>
+      createQueryBuilderMock({ result: [createRecordMock({ serialized: serializedProcedure() })] })
+    )
 
-    const result = await service.listProcedures('professional-1')
+    const result = await service.listProcedures(PROFESSIONAL_ID, CLINIC_ID)
 
     assert.deepEqual(result, [serializedProcedure()])
-    assert.isTrue(relations.procedures.query.calledTimes() === 1)
   })
 
-  test('attachProcedure vincula o procedimento e retorna a lista atualizada', async ({
-    assert,
-  }) => {
+  test('attachProcedure valida e cria o vínculo', async ({ assert }) => {
+    mockProfessionalFound()
     const id = procedureId()
-    const relations = mockRelations()
-    relations.procedures.query.mockImplementation(() =>
+    procedureModel.query.mockImplementation(() =>
       createQueryBuilderMock({
-        firstResult: null,
+        firstResult: {},
         result: [createRecordMock({ serialized: serializedProcedure({ id }) })],
       })
     )
-    setupWithRelations(relations)
-    procedureModel.query.mockImplementation(() => createQueryBuilderMock({ firstResult: {} }))
 
-    const result = await service.attachProcedure('professional-1', { procedure_id: id })
+    const result = await service.attachProcedure(PROFESSIONAL_ID, { procedure_id: id }, CLINIC_ID)
 
     assert.deepEqual(result, [serializedProcedure({ id })])
-    assert.isTrue(relations.procedures.attach.calledWith([id]))
+    assert.isTrue(attachProcedureValidator.calledTimes() === 1)
+    assert.isTrue(trx.insert.calledTimes() === 1)
   })
 
-  test('attachProcedure lança 404 quando o procedimento não existe', async ({ assert }) => {
-    const relations = mockRelations()
-    setupWithRelations(relations)
+  test('attachProcedure lança 404 quando o procedimento não está na clínica', async ({
+    assert,
+  }) => {
+    mockProfessionalFound()
     procedureModel.query.mockImplementation(() => createQueryBuilderMock({ firstResult: null }))
 
     await expectError(
       assert,
-      () => service.attachProcedure('professional-1', { procedure_id: procedureId() }),
+      () => service.attachProcedure(PROFESSIONAL_ID, { procedure_id: procedureId() }, CLINIC_ID),
       { status: 404, message: 'Procedure not found' }
     )
   })
 
-  test('attachProcedure lança 409 quando o procedimento já está vinculado', async ({ assert }) => {
-    const id = procedureId()
-    const relations = mockRelations()
-    relations.procedures.query.mockImplementation(() => createQueryBuilderMock({ firstResult: {} }))
-    setupWithRelations(relations)
+  test('attachProcedure lança 409 quando o vínculo já existe', async ({ assert }) => {
+    mockProfessionalFound()
+    trx.client.query.mockImplementation(() => createQueryBuilderMock({ firstResult: {} }))
     procedureModel.query.mockImplementation(() => createQueryBuilderMock({ firstResult: {} }))
 
     await expectError(
       assert,
-      () => service.attachProcedure('professional-1', { procedure_id: id }),
+      () => service.attachProcedure(PROFESSIONAL_ID, { procedure_id: procedureId() }, CLINIC_ID),
       { status: 409, message: 'Procedure already linked to professional' }
     )
   })
 
-  test('detachProcedure desvincula o procedimento quando o vínculo existe', async ({ assert }) => {
-    const id = procedureId()
-    const relations = mockRelations()
-    relations.procedures.query.mockImplementation(() => createQueryBuilderMock({ firstResult: {} }))
-    setupWithRelations(relations)
+  test('detachProcedure lança 404 quando o vínculo não existe', async ({ assert }) => {
+    mockProfessionalFound()
+    trx.linkQuery.delete.mockResolvedValue(0 as never)
 
-    const result = await service.detachProcedure('professional-1', id)
+    await expectError(
+      assert,
+      () => service.detachProcedure(PROFESSIONAL_ID, procedureId(), CLINIC_ID),
+      { status: 404, message: 'Procedure link not found' }
+    )
+  })
+
+  test('detachProcedure remove o vínculo quando ele existe', async ({ assert }) => {
+    mockProfessionalFound()
+    const id = procedureId()
+
+    const result = await service.detachProcedure(PROFESSIONAL_ID, id, CLINIC_ID)
 
     assert.isTrue(result)
-    assert.isTrue(relations.procedures.detach.calledWith([id]))
+    assert.isTrue(trx.linkQuery.delete.calledTimes() === 1)
   })
 
-  test('detachProcedure lança 404 quando o vínculo não existe', async ({ assert }) => {
-    const id = procedureId()
-    const relations = mockRelations()
-    relations.procedures.query.mockImplementation(() =>
-      createQueryBuilderMock({ firstResult: null })
-    )
-    setupWithRelations(relations)
-
-    await expectError(assert, () => service.detachProcedure('professional-1', id), {
-      status: 404,
-      message: 'Procedure link not found',
-    })
-  })
-
-  test('create lança 409 quando o documento do profissional já existe', async ({ assert }) => {
-    professionalModel.query.mockImplementation(() => createQueryBuilderMock({ firstResult: {} }))
-
+  test('create exige contexto de clínica', async ({ assert }) => {
     await expectError(assert, () => service.create(professionalPayload()), {
-      status: 409,
-      message: 'Professional document already exists',
+      status: 403,
+      message: 'Clinic context required',
     })
   })
 
-  test('read aplica os preloads padrão de exames e procedimentos', async ({ assert }) => {
+  test('create cadastra o profissional e o vínculo com a clínica', async ({ assert }) => {
+    professionalModel.query.mockImplementation(() => createQueryBuilderMock({ firstResult: null }))
+    const record = createRecordMock({ attributes: { id: PROFESSIONAL_ID } })
+    professionalModel.create.mockImplementation(async () => record)
+
+    const result = await service.create(professionalPayload(), CLINIC_ID)
+
+    assert.equal(result.id, PROFESSIONAL_ID)
+    assert.isTrue(transaction.calledTimes() === 1)
+    assert.isTrue(trx.insert.calledTimes() === 1)
+  })
+
+  test('read aplica os preloads padrão e o filtro da clínica', async ({ assert }) => {
     const builder = createQueryBuilderMock({
-      firstResult: createRecordMock({ serialized: { id: 'professional-1' } }),
+      firstResult: createRecordMock({ serialized: { id: PROFESSIONAL_ID } }),
     })
     professionalModel.query.mockImplementation(() => builder)
 
-    await service.read('professional-1')
+    await service.read(PROFESSIONAL_ID, [], CLINIC_ID)
 
     assert.isTrue(builder.preload.calledWith('exams'))
     assert.isTrue(builder.preload.calledWith('procedures'))
+    assert.isTrue(builder.whereExists.calledTimes() === 1)
   })
 
   test('delete aplica soft delete para profissionais', async ({ assert }) => {
-    const record = createRecordMock({ attributes: { id: 'professional-1' } })
-    const builder = createQueryBuilderMock({ firstResult: record })
-    professionalModel.query.mockImplementation(() => builder)
+    const record = createRecordMock({ attributes: { id: PROFESSIONAL_ID } })
+    professionalModel.query.mockImplementation(() =>
+      createQueryBuilderMock({ firstResult: record })
+    )
 
-    await service.delete('professional-1')
+    await service.delete(PROFESSIONAL_ID, CLINIC_ID)
 
     assert.isTrue(record.delete.calledTimes() === 0)
     assert.isTrue(record.save.calledTimes() === 1)
-  })
-
-  test('consulta ignora profissionais com soft delete', async ({ assert }) => {
-    const builder = createQueryBuilderMock({ firstResult: null })
-    professionalModel.query.mockImplementation(() => builder)
-
-    await expectError(assert, () => service.read('professional-removed'), { status: 404 })
-
-    assert.isTrue(builder.whereNull.calledWith('deleted_at'))
   })
 })

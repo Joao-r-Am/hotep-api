@@ -18,6 +18,8 @@ export type DayAvailability = {
 
 export type FindAvailabilityParams = {
   professionalId: string
+  /** Quando informado, restringe slots à clínica via link table. */
+  clinicId?: string
   /**
    * Duração mínima do procedimento em minutos. `null` = sem filtro de
    * duração (default: o slot inteiro é ocupado pelo agendamento).
@@ -126,7 +128,7 @@ export default class AvailabilityService {
   constructor(private readonly deps: AvailabilityServiceDeps = {}) {}
 
   async findAvailability(params: FindAvailabilityParams): Promise<DayAvailability[]> {
-    const { professionalId, procedureDurationMinutes, from, to, timezone } = params
+    const { professionalId, clinicId, procedureDurationMinutes, from, to, timezone } = params
 
     if (to.getTime() < from.getTime()) {
       return []
@@ -140,12 +142,23 @@ export default class AvailabilityService {
     const scheduleSlotModel = this.deps.scheduleSlotModel ?? ScheduleSlot
     const appointmentModel = this.deps.appointmentModel ?? Appointment
 
-    const slots = (await scheduleSlotModel
+    const slotQuery = scheduleSlotModel
       .query()
       .where('professional_id', professionalId)
       .where('start_time', '>=', fromDate.toISO()!)
       .where('start_time', '<=', effectiveToDate.toISO()!)
-      .whereNotIn('status', SCHEDULE_SLOT_BLOCKED_STATUSES)) as SlotCandidate[]
+      .whereNotIn('status', SCHEDULE_SLOT_BLOCKED_STATUSES)
+
+    if (clinicId) {
+      slotQuery.whereExists((subquery: any) => {
+        subquery
+          .from('schedule_slots_clinics')
+          .whereColumn('schedule_slots_clinics.schedule_slot_id', 'schedule_slots.id')
+          .where('schedule_slots_clinics.clinic_id', clinicId)
+      })
+    }
+
+    const slots = (await slotQuery) as SlotCandidate[]
 
     let activeAppointments: ActiveAppointment[] = []
     const slotIds = slots.map((slot) => slot.id)

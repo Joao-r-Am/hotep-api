@@ -1,4 +1,5 @@
 import { DateTime } from 'luxon'
+import db from '@adonisjs/lucid/services/db'
 import type {
   LucidModel,
   LucidRow,
@@ -12,28 +13,71 @@ import {
   CrudListResult,
   CrudResourceConfig,
   CrudServiceError,
+  TenantDatabase,
 } from '../interfaces/base-crud.interface.js'
+import { applyClinicLinkScope, attachClinicLink } from '../utils/tenant_scope.js'
 
 export default class BaseCrudService {
   constructor(protected readonly config: CrudResourceConfig) {}
 
-  async create(payload: Record<string, unknown>): Promise<ModelObject> {
+  private get database(): TenantDatabase {
+    return this.config.db ?? (db as unknown as TenantDatabase)
+  }
+
+  protected requireClinicId(clinicId?: string): string {
+    if (!this.config.tenant) {
+      return ''
+    }
+
+    if (!clinicId) {
+      throw {
+        message: 'Clinic context required',
+        status: 403,
+      } satisfies CrudServiceError
+    }
+
+    return clinicId
+  }
+
+  async create(payload: Record<string, unknown>, clinicId?: string): Promise<ModelObject> {
     const validated = await this.validatePayload(this.config.createValidator, payload)
+
+    if (this.config.tenant) {
+      const scope = this.requireClinicId(clinicId)
+      const sanitized = this.withoutClinicId(validated)
+
+      await this.ensureUniqueFields(sanitized, undefined, scope)
+
+      const record = await this.createWithTenantLink(sanitized, scope)
+      return record.serialize()
+    }
+
     await this.ensureUniqueFields(validated)
 
     const record = await this.config.model.create(validated)
     return record.serialize()
   }
 
-  async read(id: string, requestedPreloads: string[] = []): Promise<ModelObject> {
+  async read(
+    id: string,
+    requestedPreloads: string[] = [],
+    clinicId?: string
+  ): Promise<ModelObject> {
     const defaultPreloads = this.config.defaultReadPreloads ?? []
-    const record = await this.findByIdOrFail(id, [...defaultPreloads, ...requestedPreloads])
+    const record = await this.findByIdOrFail(
+      id,
+      [...defaultPreloads, ...requestedPreloads],
+      clinicId
+    )
 
     return record.serialize()
   }
 
-  async list({ page, limit, preloads }: CrudListOptions): Promise<CrudListResult> {
-    const query = this.buildBaseQuery().orderBy(this.config.orderBy ?? 'created_at', 'desc')
+  async list(
+    { page, limit, preloads }: CrudListOptions,
+    clinicId?: string
+  ): Promise<CrudListResult> {
+    const query = this.buildBaseQuery(clinicId).orderBy(this.config.orderBy ?? 'created_at', 'desc')
 
     for (const preload of preloads) {
       query.preload(preload as never)
@@ -47,20 +91,25 @@ export default class BaseCrudService {
     }
   }
 
-  async update(id: string, payload: Record<string, unknown>): Promise<ModelObject> {
-    const record = await this.findByIdOrFail(id)
+  async update(
+    id: string,
+    payload: Record<string, unknown>,
+    clinicId?: string
+  ): Promise<ModelObject> {
+    const record = await this.findByIdOrFail(id, [], clinicId)
     const validated = await this.validatePayload(this.config.updateValidator, payload)
+    const sanitized = this.config.tenant ? this.withoutClinicId(validated) : validated
 
-    await this.ensureUniqueFields(validated, id)
+    await this.ensureUniqueFields(sanitized, id, clinicId)
 
-    record.merge(validated)
+    record.merge(sanitized)
     await record.save()
 
     return record.serialize()
   }
 
-  async delete(id: string): Promise<boolean> {
-    const record = await this.findByIdOrFail(id)
+  async delete(id: string, clinicId?: string): Promise<boolean> {
+    const record = await this.findByIdOrFail(id, [], clinicId)
 
     if (this.config.softDeleteColumn) {
       record.merge({ [this.config.softDeleteColumn]: DateTime.now() })
@@ -72,18 +121,27 @@ export default class BaseCrudService {
     return true
   }
 
-  protected buildBaseQuery(): ModelQueryBuilderContract<LucidModel, LucidRow> {
+  protected buildBaseQuery(clinicId?: string): ModelQueryBuilderContract<LucidModel, LucidRow> {
     const query = this.config.model.query()
 
     if (this.config.softDeleteColumn) {
       query.whereNull(this.config.softDeleteColumn)
     }
 
+    if (this.config.tenant) {
+      const scope = this.requireClinicId(clinicId)
+      applyClinicLinkScope(query, this.config.tenant, this.config.model.table, scope)
+    }
+
     return query
   }
 
-  protected async findByIdOrFail(id: string, preloads: string[] = []): Promise<LucidRow> {
-    const query = this.buildBaseQuery().where('id', id)
+  protected async findByIdOrFail(
+    id: string,
+    preloads: string[] = [],
+    clinicId?: string
+  ): Promise<LucidRow> {
+    const query = this.buildBaseQuery(clinicId).where('id', id)
 
     for (const preload of [...new Set(preloads)]) {
       query.preload(preload as never)
@@ -98,6 +156,24 @@ export default class BaseCrudService {
     return record
   }
 
+  private withoutClinicId(payload: Record<string, unknown>): Record<string, unknown> {
+    const { clinic_id: _clinicId, ...rest } = payload
+    return rest
+  }
+
+  protected async createWithTenantLink(
+    payload: Record<string, unknown>,
+    clinicId: string
+  ): Promise<LucidRow> {
+    const tenant = this.config.tenant!
+
+    return this.database.transaction(async (trx) => {
+      const record = (await this.config.model.create(payload, { client: trx })) as LucidRow
+      await attachClinicLink(trx, tenant, String((record as any).id), clinicId)
+      return record
+    })
+  }
+
   private async validatePayload(
     validator: CompiledValidator | undefined,
     payload: Record<string, unknown>
@@ -109,7 +185,11 @@ export default class BaseCrudService {
     return validator.validate(payload)
   }
 
-  private async ensureUniqueFields(payload: Record<string, unknown>, currentId?: string) {
+  private async ensureUniqueFields(
+    payload: Record<string, unknown>,
+    currentId?: string,
+    clinicId?: string
+  ) {
     for (const uniqueField of this.config.uniqueFields ?? []) {
       const value = payload[uniqueField.field]
 
@@ -117,11 +197,7 @@ export default class BaseCrudService {
         continue
       }
 
-      const query = this.config.model.query().where(uniqueField.field, value as StrictValues)
-
-      if (this.config.softDeleteColumn) {
-        query.whereNull(this.config.softDeleteColumn)
-      }
+      const query = this.buildBaseQuery(clinicId).where(uniqueField.field, value as StrictValues)
 
       if (currentId) {
         query.whereNot('id', currentId)

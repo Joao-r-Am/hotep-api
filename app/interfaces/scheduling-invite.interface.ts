@@ -5,7 +5,7 @@ import { DateTime } from 'luxon'
  *
  * Campos:
  * - `token`: identificador CSPRNG (32 chars, base64url) usado como credencial do link público.
- * - `clinic_id`: a "clínica" no Medkit é a entidade `users` (usuário raiz com `cnpjf`).
+ * - O tenant do convite vive na tabela de ligação `scheduling_invites_clinics`.
  * - `patient_id`/`professional_id`: vínculos pré-selecionados pelo operador (opcionais).
  *   Se `professional_id` vier preenchido, o link só libera aquele profissional.
  * - `procedure_ids`/`exam_ids`: whitelist opcional de procedimentos/exames permitidos.
@@ -18,7 +18,6 @@ import { DateTime } from 'luxon'
 export interface ISchedulingInvite {
   id: string
   token: string
-  clinic_id: string
   patient_id?: string | null
   professional_id?: string | null
   procedure_ids?: string[] | null

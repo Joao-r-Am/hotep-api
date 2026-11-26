@@ -4,7 +4,7 @@ import Procedure from '#models/ProcedureModel'
 import { createProcedureValidator, updateProcedureValidator } from '#validators/clinical'
 
 export type ProceduresServiceDeps = Partial<
-  Pick<CrudResourceConfig, 'model' | 'createValidator' | 'updateValidator' | 'uniqueFields'>
+  Pick<CrudResourceConfig, 'model' | 'createValidator' | 'updateValidator' | 'uniqueFields' | 'db'>
 >
 
 export default class ProceduresService extends BaseCrudService {
@@ -16,6 +16,8 @@ export default class ProceduresService extends BaseCrudService {
       createValidator: deps.createValidator ?? createProcedureValidator,
       updateValidator: deps.updateValidator ?? updateProcedureValidator,
       uniqueFields: deps.uniqueFields ?? [],
+      tenant: { table: 'procedures_clinics', entityForeignKey: 'procedure_id' },
+      db: deps.db,
     })
   }
 }
