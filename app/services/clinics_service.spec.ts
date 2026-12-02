@@ -17,6 +17,11 @@ function membershipRecord(overrides: Record<string, unknown> = {}) {
       user_id: USER_ID,
       status: 'active',
       clinic: createRecordMock({ attributes: { id: CLINIC_ID, name: 'Clínica X' } }),
+      $extras: {
+        clinic_name: 'Clínica X',
+        clinic_cnpjf: '12345678901234',
+        clinic_created_at: null,
+      },
       roles: [createRecordMock({ attributes: { id: 'role-1', name: 'owner' } })],
       ...overrides,
     },
@@ -372,7 +377,7 @@ test.group('ClinicsService · selectClinic', (group) => {
     assert.equal(result.membership_id, 'membership-1')
     assert.equal(result.clinic_id, CLINIC_ID)
     assert.equal(result.status, 'active')
-    assert.equal(result.clinic.name, 'Clínica X')
+    assert.equal(result.clinic.clinic_name, 'Clínica X')
     assert.equal(membershipModel.query.calledTimes(), 1)
   })
 
@@ -457,7 +462,7 @@ test.group('ClinicsService · selectClinicWithToken', (group) => {
     assert.equal(result.token, 'jwt-token-gerado')
     assert.equal(result.membership_id, 'membership-1')
     assert.equal(result.clinic_id, CLINIC_ID)
-    assert.equal(result.clinic.name, 'Clínica X')
+    assert.equal(result.clinic.clinic_name, 'Clínica X')
     assert.isTrue(selectClinicValidator.calledWith({ membership_id: 'membership-1' }))
     assert.equal(generateToken.calledTimes(), 1)
     const [user, clinicContext] = generateToken.calls[0]!.args as [

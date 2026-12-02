@@ -189,8 +189,16 @@ export default class ClinicsService {
   async selectClinic(userId: string, membershipId: string): Promise<any> {
     const membership: any = await this.membershipModel
       .query()
-      .where('id', membershipId)
-      .whereNull('deleted_at')
+      .select(
+        'cm.*',
+        'cl.name as clinic_name',
+        'cl.cnpjf as clinic_cnpjf',
+        'cl.created_at as clinic_created_at'
+      )
+      .from('clinic_memberships as cm')
+      .leftJoin('clinics as cl', 'cl.id', 'cm.clinic_id')
+      .where('cm.id', membershipId)
+      .whereNull('cm.deleted_at')
       .first()
 
     if (!membership) {
@@ -221,12 +229,11 @@ export default class ClinicsService {
         }
       )
     }
-
     return {
       membership_id: String(membership.id),
       clinic_id: String(membership.clinic_id),
       status: membership.status,
-      clinic: membership.clinic ? membership.clinic.serialize() : null,
+      clinic: membership.$extras ?? null,
     }
   }
 

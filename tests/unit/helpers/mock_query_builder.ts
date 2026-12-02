@@ -44,6 +44,7 @@ export function createQueryBuilderMock(options: QueryBuilderMockOptions = {}) {
     offset: createSpy(() => builder),
     select: createSpy(() => builder),
     from: createSpy(() => builder),
+    leftJoin: createSpy(() => builder),
     groupBy: createSpy(() => builder),
     preload: createSpy(() => builder),
     paginate: createSpy(
