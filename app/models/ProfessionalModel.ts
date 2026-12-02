@@ -4,6 +4,7 @@ import type { HasMany, ManyToMany } from '@adonisjs/lucid/types/relations'
 import type { UUID } from 'crypto'
 import { IProfessional } from '../interfaces/professional.interface.js'
 import Appointment from './AppointmentModel.js'
+import Clinic from './ClinicModel.js'
 import Exam from './ExamModel.js'
 import Procedure from './ProcedureModel.js'
 import ScheduleSlot from './ScheduleSlotModel.js'
@@ -56,12 +57,23 @@ export default class Professional extends BaseModel implements IProfessional {
   declare scheduleSlots: HasMany<typeof ScheduleSlot>
 
   @manyToMany(() => Exam, {
-    pivotTable: 'professional_exam',
+    pivotTable: 'professional_exams_clinics',
+    pivotForeignKey: 'professional_id',
+    pivotRelatedForeignKey: 'exam_id',
   })
   declare exams: ManyToMany<typeof Exam>
 
   @manyToMany(() => Procedure, {
-    pivotTable: 'professional_procedure',
+    pivotTable: 'professional_procedures_clinics',
+    pivotForeignKey: 'professional_id',
+    pivotRelatedForeignKey: 'procedure_id',
   })
   declare procedures: ManyToMany<typeof Procedure>
+
+  @manyToMany(() => Clinic, {
+    pivotTable: 'professionals_clinics',
+    pivotForeignKey: 'professional_id',
+    pivotRelatedForeignKey: 'clinic_id',
+  })
+  declare clinics: ManyToMany<typeof Clinic>
 }

@@ -4,6 +4,7 @@ import logger from '@adonisjs/core/services/logger'
 import ExamsService from '#services/exams-services'
 import { parsePagination, parsePreloads } from '../utils/crud-query.js'
 import { handleHttpError } from '../utils/http-error.js'
+import { requireRoot } from '../utils/access_context.js'
 
 const ALLOWED_PRELOADS = ['professionals', 'appointments']
 
@@ -11,8 +12,11 @@ const ALLOWED_PRELOADS = ['professionals', 'appointments']
 export default class ExamsController {
   constructor(private examsService: ExamsService) {}
 
-  async create({ request, response }: HttpContext) {
+  async create(ctx: HttpContext) {
+    const { request, response } = ctx
+
     try {
+      requireRoot(ctx)
       const exam = await this.examsService.create(request.body())
       logger.info({ entity: 'exam', id: exam.id }, 'success.exams.created')
       return response.status(201).json(exam)
@@ -47,8 +51,11 @@ export default class ExamsController {
     }
   }
 
-  async update({ request, response }: HttpContext) {
+  async update(ctx: HttpContext) {
+    const { request, response } = ctx
+
     try {
+      requireRoot(ctx)
       const exam = await this.examsService.update(request.param('id'), request.body())
       logger.info({ entity: 'exam', id: request.param('id') }, 'success.exams.updated')
       return response.status(200).json(exam)
@@ -57,8 +64,11 @@ export default class ExamsController {
     }
   }
 
-  async delete({ request, response }: HttpContext) {
+  async delete(ctx: HttpContext) {
+    const { request, response } = ctx
+
     try {
+      requireRoot(ctx)
       await this.examsService.delete(request.param('id'))
       logger.info({ entity: 'exam', id: request.param('id') }, 'success.exams.deleted')
       return response.status(200).json({ message: 'Exam deleted successfully' })

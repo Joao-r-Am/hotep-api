@@ -1,4 +1,5 @@
 import router from '@adonisjs/core/services/router'
+import { middleware } from '#start/kernel'
 import AppointmentsController from '#controllers/appointments.controller'
 
 const appointmentsRoutes = () => {
@@ -10,6 +11,7 @@ const appointmentsRoutes = () => {
       router.put('/:id', [AppointmentsController, 'update'])
       router.delete('/:id', [AppointmentsController, 'delete'])
     })
+    .use(middleware.accessContext())
     .prefix('appointments')
 }
 

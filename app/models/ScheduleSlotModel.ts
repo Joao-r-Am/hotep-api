@@ -1,10 +1,11 @@
 import { DateTime } from 'luxon'
-import { BaseModel, column, belongsTo, hasMany } from '@adonisjs/lucid/orm'
-import type { BelongsTo, HasMany } from '@adonisjs/lucid/types/relations'
+import { BaseModel, column, belongsTo, hasMany, manyToMany } from '@adonisjs/lucid/orm'
+import type { BelongsTo, HasMany, ManyToMany } from '@adonisjs/lucid/types/relations'
 import type { UUID } from 'crypto'
 import { IScheduleSlot } from '../interfaces/schedule-slot.interface.js'
 import Professional from './ProfessionalModel.js'
 import Appointment from './AppointmentModel.js'
+import Clinic from './ClinicModel.js'
 
 export default class ScheduleSlot extends BaseModel implements IScheduleSlot {
   @column({ isPrimary: true })
@@ -40,4 +41,11 @@ export default class ScheduleSlot extends BaseModel implements IScheduleSlot {
     foreignKey: 'schedule_slot_id',
   })
   declare appointments: HasMany<typeof Appointment>
+
+  @manyToMany(() => Clinic, {
+    pivotTable: 'schedule_slots_clinics',
+    pivotForeignKey: 'schedule_slot_id',
+    pivotRelatedForeignKey: 'clinic_id',
+  })
+  declare clinics: ManyToMany<typeof Clinic>
 }

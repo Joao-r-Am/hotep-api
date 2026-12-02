@@ -7,7 +7,7 @@ export type PublicSchedulingServiceDeps = {
   professionalModel?: any
   procedureModel?: any
   examModel?: any
-  userModel?: any
+  clinicModel?: any
   appointmentModel?: any
   scheduleSlotModel?: any
   idempotencyKeyModel?: any
@@ -16,7 +16,10 @@ export type PublicSchedulingServiceDeps = {
       params: import('../services/availability-service.js').FindAvailabilityParams
     ): Promise<DayAvailability[]>
   }
-  database?: { transaction(): Promise<any> }
+  database?: {
+    transaction(): Promise<any>
+    insertQuery(): any
+  }
 }
 
 export type IdentifyResult =

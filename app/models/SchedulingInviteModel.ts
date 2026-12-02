@@ -1,9 +1,10 @@
 import { DateTime } from 'luxon'
-import { BaseModel, column, belongsTo } from '@adonisjs/lucid/orm'
-import type { BelongsTo } from '@adonisjs/lucid/types/relations'
+import { BaseModel, column, belongsTo, manyToMany } from '@adonisjs/lucid/orm'
+import type { BelongsTo, ManyToMany } from '@adonisjs/lucid/types/relations'
 import type { UUID } from 'node:crypto'
 import { ISchedulingInvite } from '../interfaces/scheduling-invite.interface.js'
 import User from './UsersModel.js'
+import Clinic from './ClinicModel.js'
 import Patient from './PatientModel.js'
 import Professional from './ProfessionalModel.js'
 
@@ -13,9 +14,6 @@ export default class SchedulingInvite extends BaseModel implements ISchedulingIn
 
   @column()
   declare token: string
-
-  @column()
-  declare clinic_id: UUID
 
   @column()
   declare patient_id: UUID | null
@@ -48,11 +46,6 @@ export default class SchedulingInvite extends BaseModel implements ISchedulingIn
   declare updated_at: DateTime | null
 
   @belongsTo(() => User, {
-    foreignKey: 'clinic_id',
-  })
-  declare clinic: BelongsTo<typeof User>
-
-  @belongsTo(() => User, {
     foreignKey: 'created_by',
   })
   declare creator: BelongsTo<typeof User>
@@ -66,4 +59,11 @@ export default class SchedulingInvite extends BaseModel implements ISchedulingIn
     foreignKey: 'professional_id',
   })
   declare professional: BelongsTo<typeof Professional>
+
+  @manyToMany(() => Clinic, {
+    pivotTable: 'scheduling_invites_clinics',
+    pivotForeignKey: 'invite_id',
+    pivotRelatedForeignKey: 'clinic_id',
+  })
+  declare clinics: ManyToMany<typeof Clinic>
 }

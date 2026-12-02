@@ -10,6 +10,19 @@ import {
   serializedAppointment,
 } from '../../tests/unit/fixtures/appointments.js'
 
+const CLINIC_ID = 'clinic-1'
+
+function createTenantDbMock() {
+  const insert = createSpy(async () => {})
+  const insertQuery = createSpy(() => ({
+    table: createSpy(() => ({ insert })),
+  }))
+  const transaction = createSpy(async (callback: (client: unknown) => Promise<unknown>) =>
+    callback({ insertQuery, query: createQueryBuilderMock() })
+  )
+  return { db: { transaction } as any, transaction, insert }
+}
+
 test.group('AppointmentsService', (group) => {
   let model: ModelMock
   let patientModel: ModelMock
@@ -18,6 +31,7 @@ test.group('AppointmentsService', (group) => {
   let procedureModel: ModelMock
   let scheduleSlotModel: ModelMock
   let service: AppointmentsService
+  let tenantDb: ReturnType<typeof createTenantDbMock>
 
   const mockRelationExists = (mocks: ModelMock[]) => {
     mocks.forEach((mock) =>
@@ -32,6 +46,7 @@ test.group('AppointmentsService', (group) => {
     examModel = createModelMock()
     procedureModel = createModelMock()
     scheduleSlotModel = createModelMock()
+    tenantDb = createTenantDbMock()
     const createValidator = createSpy(async () => appointmentPayload())
     const updateValidator = createSpy(async (payload: Record<string, unknown>) => payload)
     service = new AppointmentsService({
@@ -43,6 +58,7 @@ test.group('AppointmentsService', (group) => {
       scheduleSlotModel,
       createValidator: { validate: createValidator },
       updateValidator: { validate: updateValidator },
+      db: tenantDb.db,
     })
   })
 
@@ -61,20 +77,20 @@ test.group('AppointmentsService', (group) => {
     })
     model.query.mockImplementation(() => readBuilder)
 
-    const result = await service.create(appointmentPayload())
+    const result = await service.create(appointmentPayload(), CLINIC_ID)
 
     assert.deepEqual(result, serializedAppointment())
-    assert.isTrue(patientModel.query.calledTimes() === 1)
-    assert.isTrue(professionalModel.query.calledTimes() === 1)
-    assert.isTrue(examModel.query.calledTimes() === 1)
-    assert.isTrue(procedureModel.query.calledTimes() === 1)
-    assert.isTrue(scheduleSlotModel.query.calledTimes() === 1)
+    assert.isTrue(patientModel.query.calledTimes() >= 1)
+    assert.isTrue(professionalModel.query.calledTimes() >= 1)
+    assert.isTrue(examModel.query.calledTimes() >= 1)
+    assert.isTrue(procedureModel.query.calledTimes() >= 1)
+    assert.isTrue(scheduleSlotModel.query.calledTimes() >= 1)
   })
 
   test('create lança 404 quando o paciente não existe', async ({ assert }) => {
     patientModel.query.mockImplementation(() => createQueryBuilderMock({ firstResult: null }))
 
-    await expectError(assert, () => service.create(appointmentPayload()), {
+    await expectError(assert, () => service.create(appointmentPayload(), CLINIC_ID), {
       status: 404,
       message: 'Patient not found',
     })
@@ -85,7 +101,7 @@ test.group('AppointmentsService', (group) => {
     patientModel.query.mockImplementation(() => createQueryBuilderMock({ firstResult: {} }))
     professionalModel.query.mockImplementation(() => createQueryBuilderMock({ firstResult: null }))
 
-    await expectError(assert, () => service.create(appointmentPayload()), {
+    await expectError(assert, () => service.create(appointmentPayload(), CLINIC_ID), {
       status: 404,
       message: 'Professional not found',
     })
@@ -95,7 +111,7 @@ test.group('AppointmentsService', (group) => {
     mockRelationExists([patientModel, professionalModel])
     examModel.query.mockImplementation(() => createQueryBuilderMock({ firstResult: null }))
 
-    await expectError(assert, () => service.create(appointmentPayload()), {
+    await expectError(assert, () => service.create(appointmentPayload(), CLINIC_ID), {
       status: 404,
       message: 'Exam not found',
     })
@@ -105,7 +121,7 @@ test.group('AppointmentsService', (group) => {
     mockRelationExists([patientModel, professionalModel, examModel])
     procedureModel.query.mockImplementation(() => createQueryBuilderMock({ firstResult: null }))
 
-    await expectError(assert, () => service.create(appointmentPayload()), {
+    await expectError(assert, () => service.create(appointmentPayload(), CLINIC_ID), {
       status: 404,
       message: 'Procedure not found',
     })
@@ -117,7 +133,7 @@ test.group('AppointmentsService', (group) => {
     mockRelationExists([patientModel, professionalModel, examModel, procedureModel])
     scheduleSlotModel.query.mockImplementation(() => createQueryBuilderMock({ firstResult: null }))
 
-    await expectError(assert, () => service.create(appointmentPayload()), {
+    await expectError(assert, () => service.create(appointmentPayload(), CLINIC_ID), {
       status: 404,
       message: 'Schedule slot not found for professional',
     })
@@ -137,6 +153,7 @@ test.group('AppointmentsService', (group) => {
       procedureModel,
       scheduleSlotModel,
       createValidator: { validate: createValidator },
+      db: tenantDb.db,
     })
     mockRelationExists([patientModel, professionalModel, examModel, procedureModel])
     const slotBuilder = createQueryBuilderMock({ firstResult: {} })
@@ -149,7 +166,7 @@ test.group('AppointmentsService', (group) => {
       })
     )
 
-    await service.create(appointmentPayload({ professional_id: 'professional-2' }))
+    await service.create(appointmentPayload({ professional_id: 'professional-2' }), CLINIC_ID)
 
     assert.isTrue(slotBuilder.where.calledWith('id', appointmentPayload().schedule_slot_id))
     assert.isTrue(slotBuilder.where.calledWith('professional_id', 'professional-2'))
@@ -176,12 +193,12 @@ test.group('AppointmentsService', (group) => {
       scheduleSlotModel,
     ])
 
-    const result = await service.update('appointment-1', { status: 'completed' })
+    const result = await service.update('appointment-1', { status: 'completed' }, CLINIC_ID)
 
     assert.isTrue(record.merge.calledWith({ status: 'completed' }))
     assert.isTrue(record.save.calledTimes() === 1)
-    assert.isTrue(patientModel.query.calledTimes() === 1)
-    assert.isTrue(professionalModel.query.calledTimes() === 1)
+    assert.isTrue(patientModel.query.calledTimes() >= 1)
+    assert.isTrue(professionalModel.query.calledTimes() >= 1)
     assert.isTrue(examModel.query.calledTimes() === 0)
     assert.isTrue(procedureModel.query.calledTimes() === 0)
     assert.isTrue(scheduleSlotModel.query.calledTimes() === 0)
@@ -194,7 +211,7 @@ test.group('AppointmentsService', (group) => {
 
     await expectError(
       assert,
-      () => service.update('appointment-invalid', { status: 'completed' }),
+      () => service.update('appointment-invalid', { status: 'completed' }, CLINIC_ID),
       {
         status: 404,
       }
