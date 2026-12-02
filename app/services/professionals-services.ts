@@ -38,6 +38,9 @@ export default class ProfessionalsService extends BaseCrudService {
       ],
       defaultReadPreloads: ['exams', 'procedures'],
       tenant: { table: 'professionals_clinics', entityForeignKey: 'professional_id' },
+      select: {
+        searchableColumns: ['name', 'document', 'specialty', 'registration_number'],
+      },
       db: deps.db,
     })
 

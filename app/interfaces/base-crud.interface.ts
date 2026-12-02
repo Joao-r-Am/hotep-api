@@ -1,5 +1,6 @@
 import { LucidModel, ModelObject } from '@adonisjs/lucid/types/model'
 import type { ClinicLinkConfig } from '../utils/tenant_scope.js'
+import type { SelectConfig } from './select.interface.js'
 
 export type CompiledValidator = {
   validate(data: Record<string, unknown>): Promise<Record<string, unknown>>
@@ -60,6 +61,8 @@ export type CrudResourceConfig = {
   uniqueFields?: UniqueField[]
   /** Quando definido, toda operação exige `clinicId` e filtra pela link table. */
   tenant?: ClinicLinkConfig
+  /** Configuração usada pelas buscas de selects. */
+  select?: SelectConfig
   /** Injeção usada nos testes; em produção usa o serviço do Lucid. */
   db?: TenantDatabase
 }

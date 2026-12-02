@@ -16,6 +16,13 @@ export default class ExamsService extends BaseCrudService {
       createValidator: deps.createValidator ?? createExamValidator,
       updateValidator: deps.updateValidator ?? updateExamValidator,
       uniqueFields: deps.uniqueFields ?? [{ field: 'code', message: 'Exam code already exists' }],
+      select: {
+        searchableColumns: ['name', 'code'],
+        professionalRelation: {
+          table: 'professional_exams_clinics',
+          entityForeignKey: 'exam_id',
+        },
+      },
     })
   }
 }

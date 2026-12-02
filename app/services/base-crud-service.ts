@@ -15,7 +15,9 @@ import {
   CrudServiceError,
   TenantDatabase,
 } from '../interfaces/base-crud.interface.js'
+import type { SelectListOptions } from '../interfaces/select.interface.js'
 import { applyClinicLinkScope, attachClinicLink } from '../utils/tenant_scope.js'
+import { applyProfessionalRelation, applySelectSearch } from '../utils/select_query.js'
 
 export default class BaseCrudService {
   constructor(protected readonly config: CrudResourceConfig) {}
@@ -89,6 +91,36 @@ export default class BaseCrudService {
       data: paginator.all().map((record) => record.serialize()),
       meta: paginator.getMeta(),
     }
+  }
+
+  async listForSelect(
+    { q, professionalId, ids, order = 'recent', page, limit }: SelectListOptions,
+    clinicId?: string
+  ): Promise<ModelObject[]> {
+    const [orderColumn, orderDirection] =
+      order === 'name' ? (['name', 'asc'] as const) : (['created_at', 'desc'] as const)
+
+    const query = this.buildBaseQuery(clinicId)
+      .orderBy(orderColumn, orderDirection)
+      .limit(limit)
+      .offset((page - 1) * limit)
+
+    if (ids?.length) {
+      query.whereIn('id', ids)
+    }
+
+    const select = this.config.select
+    applySelectSearch(query, q, select?.searchableColumns ?? [])
+    applyProfessionalRelation(
+      query,
+      select?.professionalRelation,
+      this.config.model.table,
+      professionalId,
+      clinicId
+    )
+
+    const records = await query
+    return records.map((record) => record.serialize())
   }
 
   async update(

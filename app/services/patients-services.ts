@@ -19,6 +19,7 @@ export default class PatientsService extends BaseCrudService {
         { field: 'document', message: 'Patient document already exists' },
       ],
       tenant: { table: 'patients_clinics', entityForeignKey: 'patient_id' },
+      select: { searchableColumns: ['name', 'document'] },
       db: deps.db,
     })
   }

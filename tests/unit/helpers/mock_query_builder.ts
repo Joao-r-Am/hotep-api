@@ -19,11 +19,17 @@ export type QueryBuilderMockOptions = {
  */
 export function createQueryBuilderMock(options: QueryBuilderMockOptions = {}) {
   const builder = {
-    where: createSpy(() => builder),
+    where: createSpy((columnOrCallback: any) => {
+      if (typeof columnOrCallback === 'function') {
+        columnOrCallback(builder)
+      }
+      return builder
+    }),
     whereIn: createSpy(() => builder),
     whereNull: createSpy(() => builder),
     whereNot: createSpy(() => builder),
     whereILike: createSpy(() => builder),
+    orWhereILike: createSpy(() => builder),
     orWhere: createSpy(() => builder),
     whereNotIn: createSpy(() => builder),
     whereExists: createSpy((callback: (query: any) => void) => {
@@ -34,6 +40,8 @@ export function createQueryBuilderMock(options: QueryBuilderMockOptions = {}) {
     forUpdate: createSpy(() => builder),
     orWhereNull: createSpy(() => builder),
     orderBy: createSpy(() => builder),
+    limit: createSpy(() => builder),
+    offset: createSpy(() => builder),
     select: createSpy(() => builder),
     from: createSpy(() => builder),
     groupBy: createSpy(() => builder),

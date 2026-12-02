@@ -17,6 +17,13 @@ export default class ProceduresService extends BaseCrudService {
       updateValidator: deps.updateValidator ?? updateProcedureValidator,
       uniqueFields: deps.uniqueFields ?? [],
       tenant: { table: 'procedures_clinics', entityForeignKey: 'procedure_id' },
+      select: {
+        searchableColumns: ['name', 'description'],
+        professionalRelation: {
+          table: 'professional_procedures_clinics',
+          entityForeignKey: 'procedure_id',
+        },
+      },
       db: deps.db,
     })
   }

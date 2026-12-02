@@ -4,6 +4,7 @@ import patientsRoutes from './patients.route.js'
 import professionalsRoutes from './professionals.route.js'
 import proceduresRoutes from './procedures.route.js'
 import examsRoutes from './exams.route.js'
+import selectsRoutes from './selects.route.js'
 import scheduleSlotsRoutes from './schedule-slots.route.js'
 import appointmentsRoutes from './appointments.route.js'
 import schedulingInvitesRoutes from './scheduling-invites.route.js'
@@ -19,6 +20,7 @@ const routes = () =>
       professionalsRoutes()
       proceduresRoutes()
       examsRoutes()
+      selectsRoutes()
       scheduleSlotsRoutes()
       appointmentsRoutes()
       schedulingInvitesRoutes()
